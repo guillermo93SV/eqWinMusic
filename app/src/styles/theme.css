@@ -123,6 +123,10 @@ body {
   --slider-fill-color: var(--accent-blue);
 }
 
+.eq-range--violet {
+  --slider-fill-color: #a78bfa;
+}
+
 .eq-range--boost {
   --slider-fill-color: var(--boost-amber);
 }

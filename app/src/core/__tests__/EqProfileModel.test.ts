@@ -79,21 +79,25 @@ describe('EqProfileModel', () => {
     const calculator = new FrequencyResponseCalculator(48000);
     const base = EqProfileModel.createDefault('advanced');
 
-    // Defaults when not yet added
-    expect(base.getAuxPassFilter('highPass')).toMatchObject({
-      id: EqProfileModel.AUX_HPF_BAND_ID,
-      filterType: 'highPass',
-      frequencyHz: 24,
+    // Broad Shelf defaults when not yet added
+    expect(base.getAuxPassFilter('low')).toMatchObject({
+      id: EqProfileModel.AUX_LOW_BAND_ID,
+      filterType: 'lowShelf',
+      frequencyHz: 100,
+      gainDb: 0,
+      qFactor: 0.71,
       enabled: false,
     });
-    expect(base.getAuxPassFilter('lowPass')).toMatchObject({
-      id: EqProfileModel.AUX_LPF_BAND_ID,
-      filterType: 'lowPass',
-      frequencyHz: 14000,
+    expect(base.getAuxPassFilter('high')).toMatchObject({
+      id: EqProfileModel.AUX_HIGH_BAND_ID,
+      filterType: 'highShelf',
+      frequencyHz: 8000,
+      gainDb: 0,
+      qFactor: 0.71,
       enabled: false,
     });
 
-    // Combine 10-band 1 kHz +6 dB boost with 80 Hz HPF and 2 kHz LPF
+    // Cut mode: combine 10-band 1 kHz +6 dB boost with 80 Hz HPF and 2 kHz LPF
     const combined = base
       .updateBand(base.bands[5].id, (b) => b.withGain(6))
       .setAuxPassFilter('highPass', { enabled: true, frequencyHz: 80, qFactor: 0.707 })
@@ -114,14 +118,46 @@ describe('EqProfileModel', () => {
     // Flatten resets gains AND removes/disables aux pass filters
     const reset = combined.resetBands();
     expect(reset.bands).toHaveLength(10);
-    expect(reset.getAuxPassFilter('highPass').enabled).toBe(false);
-    expect(reset.getAuxPassFilter('lowPass').enabled).toBe(false);
+    expect(reset.getAuxPassFilter('low').enabled).toBe(false);
+    expect(reset.getAuxPassFilter('high').enabled).toBe(false);
     expect(
       calculator.evaluateCompositeMagnitudeDb(
         reset.bands.map((b) => b.toDto()),
         10000,
       ),
     ).toBeCloseTo(0, 3);
+  });
+
+  it('lifts all bass uniformly with Low Shelf and all treble uniformly with High Shelf', () => {
+    const calculator = new FrequencyResponseCalculator(48000);
+    const base = EqProfileModel.createDefault('advanced');
+
+    const lowShelfProfile = base.setAuxPassFilter('low', {
+      enabled: true,
+      gainDb: 6,
+      frequencyHz: 100,
+      qFactor: 0.71,
+    });
+    const lowDtos = lowShelfProfile.bands.map((b) => b.toDto());
+    expect(calculator.evaluateCompositeMagnitudeDb(lowDtos, 20)).toBeGreaterThan(5.5);
+    expect(calculator.evaluateCompositeMagnitudeDb(lowDtos, 60)).toBeGreaterThan(4.8);
+    expect(Math.abs(calculator.evaluateCompositeMagnitudeDb(lowDtos, 2000))).toBeLessThan(0.15);
+    expect(Math.abs(calculator.evaluateCompositeMagnitudeDb(lowDtos, 10000))).toBeLessThan(0.1);
+
+    const highShelfProfile = base.setAuxPassFilter('high', {
+      enabled: true,
+      gainDb: 5,
+      frequencyHz: 8000,
+      qFactor: 0.71,
+    });
+    const highDtos = highShelfProfile.bands.map((b) => b.toDto());
+    expect(calculator.evaluateCompositeMagnitudeDb(highDtos, 12000)).toBeGreaterThan(3.4);
+    expect(calculator.evaluateCompositeMagnitudeDb(highDtos, 18000)).toBeGreaterThan(4.2);
+    expect(Math.abs(calculator.evaluateCompositeMagnitudeDb(highDtos, 100))).toBeLessThan(0.1);
+
+    const flattened = lowShelfProfile.resetBands();
+    expect(flattened.getAuxPassFilter('low').gainDb).toBe(0);
+    expect(flattened.getAuxPassFilter('low').enabled).toBe(false);
   });
 
   it('produces a smooth ripple-free 10-Band ISO curve and upgrades legacy Q=1.41 profiles', () => {

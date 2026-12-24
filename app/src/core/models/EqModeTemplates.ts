@@ -15,10 +15,12 @@ export interface IsoBandSpec {
   readonly qFactor: number;
 }
 
-export type AuxPassFilterKind = 'highPass' | 'lowPass';
+export type AuxPassFilterKind = 'low' | 'high' | 'highPass' | 'lowPass';
 
-export const AUX_HPF_BAND_ID = 'aux-hpf';
-export const AUX_LPF_BAND_ID = 'aux-lpf';
+export const AUX_LOW_BAND_ID = 'aux-hpf';
+export const AUX_HIGH_BAND_ID = 'aux-lpf';
+export const AUX_HPF_BAND_ID = AUX_LOW_BAND_ID;
+export const AUX_LPF_BAND_ID = AUX_HIGH_BAND_ID;
 
 export const BASIC_BAND_SPECS: readonly BasicBandSpec[] = [
   { id: 'basic-bass', label: 'Bass', frequencyHz: 100, filterType: 'lowShelf', qFactor: 0.707 },
@@ -57,8 +59,12 @@ const EXPERT_ANCHOR_SPECS: readonly { freq: number; type: FilterType; q: number 
   { freq: 10000, type: 'highShelf', q: 0.707 },
 ];
 
+export function normalizeAuxKind(kind: AuxPassFilterKind): 'low' | 'high' {
+  return kind === 'low' || kind === 'highPass' ? 'low' : 'high';
+}
+
 export function getAuxPassFilterId(kind: AuxPassFilterKind): string {
-  return kind === 'highPass' ? AUX_HPF_BAND_ID : AUX_LPF_BAND_ID;
+  return normalizeAuxKind(kind) === 'low' ? AUX_LOW_BAND_ID : AUX_HIGH_BAND_ID;
 }
 
 export function isAuxPassFilterBand(band: { readonly id: string }): boolean {
@@ -66,24 +72,24 @@ export function isAuxPassFilterBand(band: { readonly id: string }): boolean {
 }
 
 export function createDefaultAuxPassFilter(kind: AuxPassFilterKind): EqBandModel {
-  if (kind === 'highPass') {
+  if (normalizeAuxKind(kind) === 'low') {
     return new EqBandModel({
-      id: AUX_HPF_BAND_ID,
-      filterType: 'highPass',
-      frequencyHz: 24,
+      id: AUX_LOW_BAND_ID,
+      filterType: 'lowShelf',
+      frequencyHz: 100,
       gainDb: 0,
-      qFactor: 0.707,
+      qFactor: 0.71,
       channelMask: 'both',
       enabled: false,
     });
   }
 
   return new EqBandModel({
-    id: AUX_LPF_BAND_ID,
-    filterType: 'lowPass',
-    frequencyHz: 14000,
+    id: AUX_HIGH_BAND_ID,
+    filterType: 'highShelf',
+    frequencyHz: 8000,
     gainDb: 0,
-    qFactor: 0.707,
+    qFactor: 0.71,
     channelMask: 'both',
     enabled: false,
   });

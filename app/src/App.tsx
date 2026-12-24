@@ -363,8 +363,8 @@ export function App() {
   };
 
   const bandDtos = useMemo(() => profile.bands.map((b) => b.toDto()), [profile.bands]);
-  const hpfBand = useMemo(() => profile.getAuxPassFilter('highPass').toDto(), [profile]);
-  const lpfBand = useMemo(() => profile.getAuxPassFilter('lowPass').toDto(), [profile]);
+  const hpfBand = useMemo(() => profile.getAuxPassFilter('low').toDto(), [profile]);
+  const lpfBand = useMemo(() => profile.getAuxPassFilter('high').toDto(), [profile]);
   const suggestedPreampDb = useMemo(
     () => profile.calculateAutoPreampDb(calculator),
     [profile, calculator],

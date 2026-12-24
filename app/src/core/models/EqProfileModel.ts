@@ -5,7 +5,9 @@ import { EqBandModel } from './EqBandModel';
 import {
   ADVANCED_ISO_FREQUENCIES,
   ADVANCED_ISO_SPECS,
+  AUX_HIGH_BAND_ID,
   AUX_HPF_BAND_ID,
+  AUX_LOW_BAND_ID,
   AUX_LPF_BAND_ID,
   BASIC_BAND_SPECS,
   createDefaultAuxPassFilter,
@@ -15,12 +17,21 @@ import {
   upgradeLegacyAdvancedBands,
   type AuxPassFilterKind,
 } from './EqModeTemplates';
-import type { DspStateDto, EpicenterDto, EqBandDto, EqMode, PresetDto } from './AudioTypes';
+import type {
+  DspStateDto,
+  EpicenterDto,
+  EqBandDto,
+  EqMode,
+  FilterType,
+  PresetDto,
+} from './AudioTypes';
 
 export interface AuxPassFilterPatch {
   readonly enabled?: boolean;
   readonly frequencyHz?: number;
+  readonly gainDb?: number;
   readonly qFactor?: number;
+  readonly filterType?: FilterType;
 }
 
 /**
@@ -31,6 +42,8 @@ export interface AuxPassFilterPatch {
  */
 export class EqProfileModel {
   static readonly MAX_EXPERT_BANDS = 32;
+  static readonly AUX_LOW_BAND_ID = AUX_LOW_BAND_ID;
+  static readonly AUX_HIGH_BAND_ID = AUX_HIGH_BAND_ID;
   static readonly AUX_HPF_BAND_ID = AUX_HPF_BAND_ID;
   static readonly AUX_LPF_BAND_ID = AUX_LPF_BAND_ID;
   static readonly BASIC_SPECS = BASIC_BAND_SPECS;
@@ -91,10 +104,17 @@ export class EqProfileModel {
 
   setAuxPassFilter(kind: AuxPassFilterKind, patch: AuxPassFilterPatch): EqProfileModel {
     const id = getAuxPassFilterId(kind);
-    let updated = this.getAuxPassFilter(kind).withFilterType(kind);
+    let updated = this.getAuxPassFilter(kind);
+
+    if (patch.filterType !== undefined) {
+      updated = updated.withFilterType(patch.filterType);
+    } else if (kind === 'highPass' || kind === 'lowPass') {
+      updated = updated.withFilterType(kind);
+    }
 
     if (patch.enabled !== undefined) updated = updated.withEnabled(patch.enabled);
     if (patch.frequencyHz !== undefined) updated = updated.withFrequency(patch.frequencyHz);
+    if (patch.gainDb !== undefined) updated = updated.withGain(patch.gainDb);
     if (patch.qFactor !== undefined) updated = updated.withQ(patch.qFactor);
 
     const existingIdx = this.bands.findIndex((band) => band.id === id);

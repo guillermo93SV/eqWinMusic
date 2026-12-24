@@ -154,4 +154,41 @@ describe('CanvasPlotRenderer', () => {
     expect(fullCeiling).toBeGreaterThan(loweredCeiling + 3);
     expect(loweredCeiling).toBeGreaterThan(0);
   });
+
+  it('renders translucent Low Shelf (sky-blue) and High Shelf (violet) curve shadows cleanly', () => {
+    const { ctx, fillText, gradientStops } = createMockCanvasContext();
+
+    renderer.render(ctx, {
+      bands: [
+        {
+          id: 'aux-hpf',
+          filterType: 'lowShelf',
+          frequencyHz: 100,
+          gainDb: 4.0,
+          qFactor: 0.71,
+          channelMask: 'both',
+          enabled: true,
+        },
+        {
+          id: 'aux-lpf',
+          filterType: 'highShelf',
+          frequencyHz: 8000,
+          gainDb: 3.5,
+          qFactor: 0.71,
+          channelMask: 'both',
+          enabled: true,
+        },
+      ],
+      selectedBandId: null,
+      hoveredBandId: null,
+      bypass: false,
+      interactiveNodes: false,
+    });
+
+    const renderedLabels = fillText.mock.calls.map((call) => call[0]);
+    expect(renderedLabels).toContain('LOW +4.0dB');
+    expect(renderedLabels).toContain('HIGH +3.5dB');
+    expect(gradientStops.some((c) => c.includes('56, 189, 248'))).toBe(true);
+    expect(gradientStops.some((c) => c.includes('167, 139, 250'))).toBe(true);
+  });
 });

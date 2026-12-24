@@ -7,6 +7,7 @@ import {
   type PlotPadding,
   type PlotViewport,
 } from './PlotCoordinateMapper';
+import { ShelfOverlayPainter } from './ShelfOverlayPainter';
 
 export type { PlotPadding, PlotViewport };
 
@@ -32,6 +33,7 @@ export class CanvasPlotRenderer {
   private readonly mapper: PlotCoordinateMapper;
   private readonly calculator: FrequencyResponseCalculator;
   private readonly epicenterPainter: EpicenterOverlayPainter;
+  private readonly shelfPainter: ShelfOverlayPainter;
 
   constructor(
     viewport?: Partial<PlotViewport>,
@@ -40,6 +42,7 @@ export class CanvasPlotRenderer {
     this.mapper = new PlotCoordinateMapper(viewport);
     this.calculator = calculator;
     this.epicenterPainter = new EpicenterOverlayPainter(calculator);
+    this.shelfPainter = new ShelfOverlayPainter(calculator);
   }
 
   setSize(width: number, height: number): void {
@@ -83,6 +86,8 @@ export class CanvasPlotRenderer {
 
     const points = Math.min(240, Math.max(96, Math.floor(vp.width * 0.65)));
     const freqs = this.calculator.generateLogFrequencies(points, vp.minFreqHz, vp.maxFreqHz);
+
+    this.shelfPainter.draw(ctx, this.mapper, vp, freqs, params.bands, params.bypass);
 
     if (params.epicenter?.enabled) {
       this.drawEpicenterOverlay(ctx, vp, freqs, params.epicenter, params.bypass);

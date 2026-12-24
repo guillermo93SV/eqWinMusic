@@ -270,4 +270,44 @@ mod config_regression_tests {
             );
         }
     }
+
+    #[test]
+    fn windows_installer_bundle_config_and_icons_are_valid() {
+        let raw = include_str!("../tauri.conf.json");
+        let json: Value = serde_json::from_str(raw).expect("valid tauri.conf.json");
+
+        let bundle = &json["bundle"];
+        assert_eq!(
+            bundle["active"].as_bool(),
+            Some(true),
+            "bundle.active must be true for Windows installers"
+        );
+
+        let targets: Vec<&str> = bundle["targets"]
+            .as_array()
+            .expect("bundle.targets must be an array")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            targets.contains(&"nsis"),
+            "bundle.targets must include \"nsis\""
+        );
+
+        let icons = bundle["icon"]
+            .as_array()
+            .expect("bundle.icon must be a non-empty array");
+        assert!(!icons.is_empty(), "bundle.icon must list app icons");
+
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for icon in icons {
+            let rel_path = icon.as_str().expect("icon path must be a string");
+            let full_path = manifest_dir.join(rel_path);
+            assert!(
+                full_path.is_file(),
+                "Bundle icon missing on disk: {}",
+                full_path.display()
+            );
+        }
+    }
 }
