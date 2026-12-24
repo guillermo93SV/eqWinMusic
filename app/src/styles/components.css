@@ -1908,3 +1908,100 @@
   justify-content: space-between;
   gap: 8px;
 }
+
+/* Sprint 7: Master Final Output Net Cascade Visualizer */
+.final-output-block {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.final-output-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.final-output-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.final-output-toggle:hover {
+  color: var(--text-primary);
+}
+
+.cascade-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+}
+
+.cascade-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 5px;
+  border-radius: 5px;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  border: 1px solid var(--border-subtle);
+}
+
+.cascade-pill--off {
+  color: var(--text-muted);
+  background: rgba(16, 20, 28, 0.7);
+  opacity: 0.62;
+}
+
+.cascade-pill--cyan {
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: var(--accent-border);
+}
+
+.cascade-pill--sky {
+  color: var(--accent-blue);
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.cascade-pill--orange {
+  color: #fdba74;
+  background: rgba(249, 115, 22, 0.16);
+  border-color: rgba(249, 115, 22, 0.45);
+}
+
+.cascade-pill--amber {
+  color: #fde68a;
+  background: var(--boost-amber-dim);
+  border-color: rgba(245, 158, 11, 0.5);
+}
+
+.cascade-detail {
+  opacity: 0.85;
+  font-weight: 600;
+}
+
+.cascade-arrow {
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.eq-canvas--master {
+  height: 102px;
+  cursor: default;
+}

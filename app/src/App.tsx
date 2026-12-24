@@ -419,6 +419,10 @@ export function App() {
       <OutputStagePanel
         spectrumController={spectrumController}
         bands={bandDtos}
+        epicenter={profile.epicenter}
+        inputLeveler={profile.inputLeveler}
+        inputLevelerGainDb={engineStatus?.inputLevelerGainDb ?? 0}
+        epicenterGrDb={engineStatus?.epicenterGrDb ?? 0}
         bypass={profile.bypass}
         preampDb={profile.preampDb}
         suggestedPreampDb={suggestedPreampDb}

@@ -6,8 +6,10 @@ use crate::dsp::processor::AudioProcessor;
 use crate::dsp::smoother::ParameterSmoother;
 use crate::dsp::stages::{GainStage, StereoBalanceStage, TransparentBassLimiter};
 
-/// Real-time OOP DSP signal chain facade:
-/// `InputLevelerStage -> GainStage -> EqualizerRack -> EpicenterBassStage -> StereoBalanceStage -> TransparentBassLimiter`
+/// Real-time OOP DSP signal chain facade (studio hardware cascade order):
+/// `[1] InputLevelerStage -> [2] EpicenterBassStage::process_synthesis -> [3] GainStage
+///  -> [4] EqualizerRack -> [5] EpicenterBassStage::process_subsonic_protection
+///  -> [6] StereoBalanceStage -> [7] TransparentBassLimiter`
 /// with click-free bypass crossfade and zero allocations in `process_block`.
 pub struct RealtimeDspEngine {
     input_leveler: InputLevelerStage,
@@ -19,7 +21,6 @@ pub struct RealtimeDspEngine {
     wet_mix: ParameterSmoother,
     bypass: bool,
     raw_dry_scratch: Vec<f32>,
-    epicenter_det_scratch: Vec<f32>,
 }
 
 impl Default for RealtimeDspEngine {
@@ -40,7 +41,6 @@ impl RealtimeDspEngine {
             wet_mix: ParameterSmoother::new(1.0),
             bypass: false,
             raw_dry_scratch: Vec::new(),
-            epicenter_det_scratch: Vec::new(),
         }
     }
 
@@ -55,7 +55,6 @@ impl RealtimeDspEngine {
         self.wet_mix.configure(sample_rate, 8.0);
         let scratch_len = max_frames.max(1024) * channels.max(1);
         self.raw_dry_scratch.resize(scratch_len, 0.0);
-        self.epicenter_det_scratch.resize(scratch_len, 0.0);
     }
 
     /// Clears all internal filter and envelope states without reallocating.
@@ -105,32 +104,24 @@ impl RealtimeDspEngine {
             self.raw_dry_scratch[..sample_count].copy_from_slice(&interleaved[..sample_count]);
         }
 
-        // 1. Input Auto-Leveler runs FIRST so quiet songs feed consistent energy to EQ & Epicenter
+        // Studio hardware cascade order:
+        // [1] Input Auto-Leveler normalizes quiet tracks before synthesis & EQ
         self.input_leveler
             .process_block(interleaved, frames, channels);
-
-        // Snapshot leveled signal for Epicenter detector before Preamp / EQ
-        let has_epicenter_det =
-            self.epicenter.is_enabled() && self.epicenter_det_scratch.len() >= sample_count;
-        if has_epicenter_det {
-            self.epicenter_det_scratch[..sample_count]
-                .copy_from_slice(&interleaved[..sample_count]);
-        }
-
+        // [2] Epicenter synthesis (3-voice + SubBassLeveler + Para-BASS) feeds directly into EQ
+        self.epicenter
+            .process_synthesis(interleaved, frames, channels);
+        // [3] Preamp / Output Gain
         self.gain_stage.process_block(interleaved, frames, channels);
+        // [4] EqualizerRack (10-Band / Basic / Expert + Shelves) sculpts Epicenter's sub-bass
         self.eq_rack.process_block(interleaved, frames, channels);
-        self.epicenter.process_block_with_detector(
-            interleaved,
-            if has_epicenter_det {
-                Some(&self.epicenter_det_scratch[..sample_count])
-            } else {
-                None
-            },
-            frames,
-            channels,
-        );
+        // [5] Post-EQ 24 dB/oct PFM subsonic HighPass protects compact subwoofers
+        self.epicenter
+            .process_subsonic_protection(interleaved, frames, channels);
+        // [6] Stereo L/R Balance
         self.balance_stage
             .process_block(interleaved, frames, channels);
+        // [7] Transparent True-Peak Bass Limiter
         self.limiter.process_block(interleaved, frames, channels);
 
         if can_crossfade {

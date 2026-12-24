@@ -2,12 +2,17 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Gauge, ShieldCheck, Sparkles } from 'lucide-react';
 import { OutputMeterMath } from '../core/dsp/OutputMeterMath';
 import { AudioMath } from '../core/models/AudioMath';
-import type { EqBandDto } from '../core/models/AudioTypes';
+import type { EpicenterDto, EqBandDto, InputLevelerDto } from '../core/models/AudioTypes';
 import type { LiveSpectrumController } from '../core/services/LiveSpectrumController';
+import { FinalOutputVisualizer } from './FinalOutputVisualizer';
 
 export interface OutputStagePanelProps {
   readonly spectrumController: LiveSpectrumController;
   readonly bands: readonly EqBandDto[];
+  readonly epicenter: EpicenterDto;
+  readonly inputLeveler: InputLevelerDto;
+  readonly inputLevelerGainDb: number;
+  readonly epicenterGrDb?: number;
   readonly bypass: boolean;
   readonly preampDb: number;
   readonly suggestedPreampDb: number;
@@ -30,6 +35,9 @@ const PREAMP_MAX = 12;
 export function OutputStagePanel({
   spectrumController,
   bands,
+  epicenter,
+  inputLeveler,
+  inputLevelerGainDb,
   bypass,
   preampDb,
   suggestedPreampDb,
@@ -277,6 +285,20 @@ export function OutputStagePanel({
           {formattedGr}
         </span>
       </div>
+
+      {/* Master Final Output Net Cascade Visualizer */}
+      <FinalOutputVisualizer
+        spectrumController={spectrumController}
+        bands={bands}
+        preampDb={preampDb}
+        epicenter={epicenter}
+        inputLeveler={inputLeveler}
+        inputLevelerGainDb={inputLevelerGainDb}
+        limiterEnabled={limiterEnabled}
+        limiterGainReductionDb={limiterGainReductionDb}
+        engineActive={engineActive}
+        bypass={bypass}
+      />
     </section>
   );
 }

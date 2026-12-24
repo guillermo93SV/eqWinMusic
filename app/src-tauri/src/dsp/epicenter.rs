@@ -345,7 +345,8 @@ pub struct EpicenterBassStage {
 
     leveler: SubBassLeveler,
     wet_gain: ParameterSmoother,
-    enable_mix: ParameterSmoother,
+    synth_enable_mix: ParameterSmoother,
+    pfm_enable_mix: ParameterSmoother,
 }
 
 impl Default for EpicenterBassStage {
@@ -382,7 +383,8 @@ impl EpicenterBassStage {
             pfm_out_hp2: [BiquadFilter::new(); MAX_DSP_CHANNELS],
             leveler: SubBassLeveler::new(),
             wet_gain: ParameterSmoother::new(0.0),
-            enable_mix: ParameterSmoother::new(0.0),
+            synth_enable_mix: ParameterSmoother::new(0.0),
+            pfm_enable_mix: ParameterSmoother::new(0.0),
         };
         stage.leveler
             .configure(defaults.leveler_enabled, defaults.output_ceiling_db as f64);
@@ -427,7 +429,10 @@ impl EpicenterBassStage {
         // Wide blends the flanking sub-harmonic voices (0.78x and 1.28x Sweep) around the center voice
         self.side_voice_weight = ((next_wide - 0.5) / 1.5).clamp(0.18, 0.85);
 
-        self.enable_mix.set_target(if safe.enabled { 1.0 } else { 0.0 });
+        self.synth_enable_mix
+            .set_target(if safe.enabled { 1.0 } else { 0.0 });
+        self.pfm_enable_mix
+            .set_target(if safe.enabled { 1.0 } else { 0.0 });
         self.wet_gain.set_target(if safe.enabled {
             next_intensity * WET_SUB_SCALE
         } else {
@@ -484,15 +489,10 @@ impl EpicenterBassStage {
         );
     }
 
-    /// Processes audio in-place using an optional separate `detector_source` slice (e.g. pre-preamp
-    /// dry audio) so lowering Output Gain for headroom never starves the sub-harmonic detector.
-    pub fn process_block_with_detector(
-        &mut self,
-        interleaved: &mut [f32],
-        detector_source: Option<&[f32]>,
-        frames: usize,
-        channels: usize,
-    ) {
+    /// Stage A (Pre-EQ): 3-voice polyphonic sub-harmonic synthesis + `SubBassLeveler` +
+    /// active `Para-BASS` contour with click-free enable/disable crossfade.
+    /// Runs BEFORE `GainStage` and `EqualizerRack` so EQ bands directly sculpt restored sub-bass.
+    pub fn process_synthesis(&mut self, interleaved: &mut [f32], frames: usize, channels: usize) {
         if frames == 0 || channels == 0 {
             return;
         }
@@ -501,35 +501,23 @@ impl EpicenterBassStage {
             return;
         }
 
-        if !self.enabled && self.enable_mix.current() < 1e-6 && self.wet_gain.current() < 1e-6 {
+        if !self.enabled && self.synth_enable_mix.current() < 1e-6 && self.wet_gain.current() < 1e-6
+        {
             self.leveler.clear_meter();
             return;
         }
 
         let ch_count = channels.min(MAX_DSP_CHANNELS);
-        let det_slice = detector_source.filter(|s| s.len() >= sample_count);
         let mut block_peak_gr_db = 0.0_f32;
 
         for frame in 0..frames {
             let base = frame * channels;
 
-            let mono = match det_slice {
-                Some(src) => {
-                    let c0 = sanitize_f64(src[base]);
-                    if channels >= 2 {
-                        0.5 * (c0 + sanitize_f64(src[base + 1]))
-                    } else {
-                        c0
-                    }
-                }
-                None => {
-                    let c0 = sanitize_f64(interleaved[base]);
-                    if channels >= 2 {
-                        0.5 * (c0 + sanitize_f64(interleaved[base + 1]))
-                    } else {
-                        c0
-                    }
-                }
+            let c0 = sanitize_f64(interleaved[base]);
+            let mono = if channels >= 2 {
+                0.5 * (c0 + sanitize_f64(interleaved[base + 1]))
+            } else {
+                c0
             };
 
             // Strip vocals/guitars/hi-hats (24 dB/oct) so the 3 detectors lock purely onto bass
@@ -549,7 +537,7 @@ impl EpicenterBassStage {
             let synthesized_sub = v_mid + (v_low + v_hi) * (self.side_voice_weight * 0.65);
 
             let wet_g = self.wet_gain.next();
-            let mix = self.enable_mix.next();
+            let mix = self.synth_enable_mix.next();
             let raw_sub_injection = synthesized_sub * wet_g;
             let (sub_injection, sample_gr_db, contour_scale) =
                 self.leveler.process_sample(mono, raw_sub_injection);
@@ -561,20 +549,54 @@ impl EpicenterBassStage {
                 let dry = sanitize_f64(interleaved[base + ch]);
                 let summed = if ch < 2 { dry + sub_injection } else { dry };
 
-                // Split 24 dB/oct PFM around Para-BASS; dynamically scale Para-BASS boost delta
-                // by the sub-bass leveler so already-hot bass tracks never double-stack into clipping.
-                let hp1 = self.pfm_out_hp1[ch].process_sample(summed, &self.pfm_hp_coeffs);
                 let raw_contoured =
-                    self.parabass_out[ch].process_sample(hp1, &self.parabass_coeffs);
-                let contoured = hp1 + (raw_contoured - hp1) * contour_scale;
-                let protected = self.pfm_out_hp2[ch].process_sample(contoured, &self.pfm_hp_coeffs);
+                    self.parabass_out[ch].process_sample(summed, &self.parabass_coeffs);
+                let contoured = summed + (raw_contoured - summed) * contour_scale;
 
-                let out = dry + mix * (protected - dry);
+                let out = dry + mix * (contoured - dry);
                 interleaved[base + ch] = if out.is_finite() { out as f32 } else { 0.0 };
             }
         }
 
         self.leveler.update_block_meter(block_peak_gr_db);
+    }
+
+    /// Stage B (Post-EQ): 24 dB/oct Butterworth PFM subsonic HighPass speaker protection
+    /// with click-free enable/disable crossfade. Runs AFTER `EqualizerRack` so even heavy
+    /// LowShelf EQ boosts cannot send dangerous subsonic excursion to compact subwoofers.
+    pub fn process_subsonic_protection(
+        &mut self,
+        interleaved: &mut [f32],
+        frames: usize,
+        channels: usize,
+    ) {
+        if frames == 0 || channels == 0 {
+            return;
+        }
+        let sample_count = frames * channels;
+        if interleaved.len() < sample_count {
+            return;
+        }
+
+        if !self.enabled && self.pfm_enable_mix.current() < 1e-6 {
+            return;
+        }
+
+        let ch_count = channels.min(MAX_DSP_CHANNELS);
+
+        for frame in 0..frames {
+            let base = frame * channels;
+            let mix = self.pfm_enable_mix.next();
+
+            for ch in 0..ch_count {
+                let dry = sanitize_f64(interleaved[base + ch]);
+                let hp1 = self.pfm_out_hp1[ch].process_sample(dry, &self.pfm_hp_coeffs);
+                let protected = self.pfm_out_hp2[ch].process_sample(hp1, &self.pfm_hp_coeffs);
+
+                let out = dry + mix * (protected - dry);
+                interleaved[base + ch] = if out.is_finite() { out as f32 } else { 0.0 };
+            }
+        }
     }
 }
 
@@ -585,7 +607,8 @@ impl AudioProcessor for EpicenterBassStage {
         self.attack_coeff = (1.0 - (-1.0 / (0.0025 * sr)).exp()).clamp(1e-5, 1.0);
         self.release_coeff = (1.0 - (-1.0 / (0.075 * sr)).exp()).clamp(1e-6, 1.0);
         self.wet_gain.configure(sr, 10.0);
-        self.enable_mix.configure(sr, 10.0);
+        self.synth_enable_mix.configure(sr, 10.0);
+        self.pfm_enable_mix.configure(sr, 10.0);
         self.leveler.prepare(sr);
         self.recompute_coefficients();
     }
@@ -609,17 +632,21 @@ impl AudioProcessor for EpicenterBassStage {
         } else {
             0.0
         };
-        self.enable_mix.snap_to(target_mix);
+        self.synth_enable_mix.snap_to(target_mix);
+        self.pfm_enable_mix.snap_to(target_mix);
         self.wet_gain.snap_to(target_wet);
     }
 
     fn process_block(&mut self, interleaved: &mut [f32], frames: usize, channels: usize) {
-        self.process_block_with_detector(interleaved, None, frames, channels);
+        self.process_synthesis(interleaved, frames, channels);
+        self.process_subsonic_protection(interleaved, frames, channels);
     }
 
     fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
-        self.enable_mix.set_target(if enabled { 1.0 } else { 0.0 });
+        let target = if enabled { 1.0 } else { 0.0 };
+        self.synth_enable_mix.set_target(target);
+        self.pfm_enable_mix.set_target(target);
         self.wet_gain.set_target(if enabled {
             self.intensity_norm * WET_SUB_SCALE
         } else {
@@ -1252,6 +1279,113 @@ mod tests {
         assert!(
             delta_mid_db < 0.25,
             "Epicenter output ceiling must leave 1 kHz mids untouched (< 0.25 dB delta), got {delta_mid_db:.3} dB"
+        );
+    }
+
+    #[test]
+    fn cascade_order_allows_10band_eq_to_sculpt_epicenter_sub_bass() {
+        use crate::domain::factory_presets::default_advanced_state;
+        use crate::dsp::engine::RealtimeDspEngine;
+
+        let sr = 48_000.0;
+        let frames = 32_000;
+        let input = generate_stereo_sine(90.0, sr, frames, 0.35);
+        let steady_start = (frames / 2) * 2;
+
+        // Run A: Epicenter ON (45 Hz, 50%) with 10-band EQ flat (0 dB)
+        let mut flat_state = default_advanced_state();
+        flat_state.limiter_enabled = false;
+        flat_state.epicenter = EpicenterDto {
+            enabled: true,
+            intensity: 50.0,
+            sweep_hz: 45.0,
+            wide: 1.0,
+            pfm_subsonic_hz: 28.0,
+            ..EpicenterDto::default()
+        };
+
+        let mut eng_flat = RealtimeDspEngine::new();
+        eng_flat.prepare(sr, 2, 1024);
+        eng_flat.apply_state(&flat_state);
+        eng_flat.reset();
+
+        let mut out_flat = input.clone();
+        for chunk in out_flat.chunks_mut(512 * 2) {
+            let f = chunk.len() / 2;
+            eng_flat.process_block(chunk, f, 2);
+        }
+
+        // Run B: Same Epicenter ON, but 32 Hz (LowShelf) & 64 Hz (Peaking) cut -9 dB in EQ10
+        let mut cut_state = flat_state;
+        cut_state.bands[0].gain_db = -9.0; // 32 Hz LowShelf
+        cut_state.bands[1].gain_db = -9.0; // 64 Hz Peaking
+
+        let mut eng_cut = RealtimeDspEngine::new();
+        eng_cut.prepare(sr, 2, 1024);
+        eng_cut.apply_state(&cut_state);
+        eng_cut.reset();
+
+        let mut out_cut = input;
+        for chunk in out_cut.chunks_mut(512 * 2) {
+            let f = chunk.len() / 2;
+            eng_cut.process_block(chunk, f, 2);
+        }
+
+        let sub_flat = dft_magnitude_left(&out_flat[steady_start..], sr, 45.0);
+        let sub_cut = dft_magnitude_left(&out_cut[steady_start..], sr, 45.0);
+        let sculpt_delta_db = 20.0 * ((sub_cut + 1e-9) / (sub_flat + 1e-9)).log10();
+
+        assert!(
+            sub_flat > 0.20,
+            "Flat EQ + Epicenter must produce strong 45 Hz sub-bass, got {sub_flat:.4}"
+        );
+        assert!(
+            sculpt_delta_db < -5.0,
+            "Cutting 32/64 Hz by -9 dB in EQ10 must attenuate Epicenter's 45 Hz output by > 5 dB, got {sculpt_delta_db:.2} dB (flat={sub_flat:.4}, cut={sub_cut:.4})"
+        );
+    }
+
+    #[test]
+    fn pfm_subsonic_protection_runs_after_eq_to_protect_subwoofer() {
+        use crate::domain::factory_presets::default_advanced_state;
+        use crate::dsp::engine::RealtimeDspEngine;
+
+        let sr = 48_000.0;
+        let frames = 32_000;
+        let input = generate_stereo_sine(15.0, sr, frames, 0.45);
+        let steady_start = (frames / 2) * 2;
+
+        // Heavy +9 dB LowShelf @ 32 Hz PLUS Epicenter PFM @ 28 Hz
+        let mut state = default_advanced_state();
+        state.limiter_enabled = false;
+        state.bands[0].gain_db = 9.0; // 32 Hz LowShelf +9 dB
+        state.epicenter = EpicenterDto {
+            enabled: true,
+            intensity: 45.0,
+            sweep_hz: 45.0,
+            wide: 1.0,
+            pfm_subsonic_hz: 28.0,
+            ..EpicenterDto::default()
+        };
+
+        let mut engine = RealtimeDspEngine::new();
+        engine.prepare(sr, 2, 1024);
+        engine.apply_state(&state);
+        engine.reset();
+
+        let mut out = input.clone();
+        for chunk in out.chunks_mut(512 * 2) {
+            let f = chunk.len() / 2;
+            engine.process_block(chunk, f, 2);
+        }
+
+        let in_rms = rms_left(&input[steady_start..]);
+        let out_rms = rms_left(&out[steady_start..]);
+        let net_db = 20.0 * ((out_rms + 1e-9) / (in_rms + 1e-9)).log10();
+
+        assert!(
+            net_db < -10.0,
+            "Post-EQ 24 dB/oct PFM @ 28 Hz must attenuate 15 Hz rumble by > 10 dB even after +9 dB 32 Hz LowShelf, got {net_db:.2} dB"
         );
     }
 }
