@@ -427,6 +427,46 @@ impl Default for SpectrumFrameDto {
     }
 }
 
+/// Active Windows audio capture endpoint representation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureDeviceDto {
+    pub id: String,
+    pub name: String,
+    pub is_virtual_cable: bool,
+}
+
+/// Live status of the real-time audio processing engine (`"passthrough"` | `"apo"` | `"standby"`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineStatusDto {
+    pub active: bool,
+    pub mode: String,
+    pub capture_device_id: Option<String>,
+    pub capture_device_name: Option<String>,
+    pub render_device_id: Option<String>,
+    pub render_device_name: Option<String>,
+    pub sample_rate_hz: u32,
+    pub limiter_gain_reduction_db: f32,
+    pub last_error: Option<String>,
+}
+
+impl Default for EngineStatusDto {
+    fn default() -> Self {
+        Self {
+            active: false,
+            mode: "standby".to_string(),
+            capture_device_id: None,
+            capture_device_name: None,
+            render_device_id: None,
+            render_device_name: None,
+            sample_rate_hz: 48_000,
+            limiter_gain_reduction_db: 0.0,
+            last_error: None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -13,6 +13,12 @@ export interface AudioDeviceDto {
   deviceType: AudioDeviceType;
 }
 
+export interface CaptureDeviceDto {
+  id: string;
+  name: string;
+  isVirtualCable: boolean;
+}
+
 export interface AppSessionDto {
   id: string;
   pid: number;
@@ -39,7 +45,21 @@ export interface ApoStatusDto {
   peakRight: number;
 }
 
-export type SpectrumSource = 'apo' | 'loopback' | 'idle';
+export type EngineMode = 'passthrough' | 'apo' | 'standby';
+
+export interface EngineStatusDto {
+  active: boolean;
+  mode: EngineMode;
+  captureDeviceId: string | null;
+  captureDeviceName: string | null;
+  renderDeviceId: string | null;
+  renderDeviceName: string | null;
+  sampleRateHz: number;
+  limiterGainReductionDb: number;
+  lastError: string | null;
+}
+
+export type SpectrumSource = 'apo' | 'dsp' | 'loopback' | 'idle';
 
 export interface SpectrumFrameDto {
   bins: number[];

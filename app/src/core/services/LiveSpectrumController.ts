@@ -4,7 +4,7 @@ import { AudioMath } from '../models/AudioMath';
 import type { EqBandDto, SpectrumFrameDto, SpectrumSource } from '../models/AudioTypes';
 import { SpectrumSimulator } from '../rendering/SpectrumSimulator';
 
-export type SpectrumBadgeLabel = 'APO' | 'WASAPI' | 'DEMO';
+export type SpectrumBadgeLabel = 'APO' | 'DSP' | 'WASAPI' | 'DEMO';
 
 export interface SpectrumRenderSnapshot {
   readonly bins: Float32Array;
@@ -141,13 +141,25 @@ export class LiveSpectrumController {
     this.updatePeaks(dt, nextL, nextR);
 
     const badge: SpectrumBadgeLabel =
-      this.source === 'apo' ? 'APO' : this.source === 'loopback' ? 'WASAPI' : 'DEMO';
+      this.source === 'apo'
+        ? 'APO'
+        : this.source === 'dsp'
+          ? 'DSP'
+          : this.source === 'loopback'
+            ? 'WASAPI'
+            : 'DEMO';
     return this.buildSnapshot(badge);
   }
 
   getSnapshot(): SpectrumRenderSnapshot {
     const badge: SpectrumBadgeLabel =
-      this.source === 'apo' ? 'APO' : this.source === 'loopback' ? 'WASAPI' : 'DEMO';
+      this.source === 'apo'
+        ? 'APO'
+        : this.source === 'dsp'
+          ? 'DSP'
+          : this.source === 'loopback'
+            ? 'WASAPI'
+            : 'DEMO';
     return this.buildSnapshot(badge);
   }
 

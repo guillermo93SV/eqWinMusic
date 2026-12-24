@@ -15,6 +15,8 @@ export interface VolumeBalancePanelProps {
   readonly preampDb: number;
   readonly balance: number;
   readonly limiterEnabled: boolean;
+  readonly engineActive: boolean;
+  readonly limiterGainReductionDb: number;
   readonly suggestedPreampDb: number;
   readonly onChangeMasterVolume: (level: number) => void;
   readonly onToggleMasterMute: (muted: boolean) => void;
@@ -32,6 +34,8 @@ export function VolumeBalancePanel({
   preampDb,
   balance,
   limiterEnabled,
+  engineActive,
+  limiterGainReductionDb,
   suggestedPreampDb,
   onChangeMasterVolume,
   onToggleMasterMute,
@@ -46,12 +50,16 @@ export function VolumeBalancePanel({
   const preampProgress = `${((clampedPreamp - PREAMP_UI_MIN) / (PREAMP_UI_MAX - PREAMP_UI_MIN)) * 100}%`;
   const balanceProgress = `${((balance + 1) / 2) * 100}%`;
 
+  const grAbs = Math.abs(limiterGainReductionDb);
+  const isLimitingActive = limiterEnabled && grAbs >= 0.1;
+  const formattedGr = `GR -${grAbs < 0.05 ? '0.0' : grAbs.toFixed(1)} dB`;
+
   return (
     <section
       className="hw-card volume-panel"
       aria-label="Windows Master Volume, DSP Preamp Booster, and Stereo Balance"
     >
-      {/* 1. Windows System Master Output Volume (always live even if EQ bypassed) */}
+      {/* 1. Windows System Master Output Volume */}
       <div className="control-row">
         <div className="control-row-header">
           <label htmlFor="master-volume-slider" className="control-label">
@@ -91,12 +99,12 @@ export function VolumeBalancePanel({
 
       <div className="panel-divider" aria-hidden="true" />
 
-      {/* 2. DSP Preamp / Booster (-12 dB .. +12 dB) */}
+      {/* 2. DSP Preamp / Booster (-12 dB .. +12 dB) + Live Limiter GR */}
       <div className="control-row bypass-dim">
         <div className="control-row-header">
           <label htmlFor="dsp-preamp-slider" className="control-label">
             <Gauge size={14} aria-hidden="true" />
-            <span>DSP Preamp / Booster</span>
+            <span>DSP Preamp</span>
           </label>
           <div className="control-actions">
             {suggestedPreampDb < -0.2 && Math.abs(preampDb - suggestedPreampDb) > 0.3 && (
@@ -116,17 +124,26 @@ export function VolumeBalancePanel({
               aria-checked={limiterEnabled}
               className={`mini-badge-btn ${
                 limiterEnabled
-                  ? isBoosting
+                  ? isBoosting || isLimitingActive
                     ? 'mini-badge-btn--amber'
                     : 'mini-badge-btn--active'
                   : ''
               }`}
-              title="Anti-Clipping Soft Limiter"
+              title="Anti-Distortion Bass Limiter"
               onClick={onToggleLimiter}
             >
               <ShieldCheck size={12} aria-hidden="true" />
               <span>Limiter {limiterEnabled ? 'ON' : 'OFF'}</span>
             </button>
+            {engineActive && (
+              <span
+                className={`gr-badge mono ${isLimitingActive ? 'gr-badge--active' : ''}`}
+                title="Live Anti-Distortion Limiter Gain Reduction"
+                aria-label={`Limiter gain reduction ${formattedGr}`}
+              >
+                {formattedGr}
+              </span>
+            )}
             <span className={`value-pill mono ${isBoosting ? 'value-pill--boost' : ''}`}>
               {AudioMath.formatDb(preampDb)}
             </span>

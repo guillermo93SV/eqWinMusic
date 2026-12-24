@@ -46,20 +46,21 @@ impl TrayManager {
         Ok(())
     }
 
-    /// Toggles visibility and focus of the compact popover window without resetting user drag position.
+    /// Toggles visibility and focus of the compact popover window anchored near the taskbar tray.
     pub fn toggle_popover<R: Runtime>(app: &AppHandle<R>) {
         if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
             let visible = window.is_visible().unwrap_or(false);
             if visible {
                 let _ = window.hide();
             } else {
+                Self::position_near_taskbar(&window);
                 let _ = window.show();
                 let _ = window.set_focus();
             }
         }
     }
 
-    /// Anchors the window initially near the bottom-right corner above the taskbar, clamping to monitor bounds.
+    /// Anchors the popover window near the bottom-right corner above the Windows taskbar.
     pub fn position_near_taskbar<R: Runtime>(window: &WebviewWindow<R>) {
         let monitor = window
             .current_monitor()
@@ -75,19 +76,13 @@ impl TrayManager {
         let mon_pos = monitor.position();
         let mon_size = monitor.size();
 
-        let margin_x = (MARGIN_RIGHT_LOGICAL * scale).round() as i32;
-        let taskbar_y = (TASKBAR_OFFSET_LOGICAL * scale).round() as i32;
-        let max_avail_h = (mon_size.height as i32 - taskbar_y - (20.0 * scale).round() as i32).max(580);
-
-        let (win_w, raw_h) = window
+        let (win_w, win_h) = window
             .outer_size()
             .map(|sz| (sz.width as i32, sz.height as i32))
-            .unwrap_or(((560.0 * scale) as i32, (840.0 * scale) as i32));
+            .unwrap_or(((520.0 * scale) as i32, (680.0 * scale) as i32));
 
-        let win_h = raw_h.min(max_avail_h);
-        if win_h < raw_h {
-            let _ = window.set_size(tauri::PhysicalSize::new(win_w as u32, win_h as u32));
-        }
+        let margin_x = (MARGIN_RIGHT_LOGICAL * scale).round() as i32;
+        let taskbar_y = (TASKBAR_OFFSET_LOGICAL * scale).round() as i32;
 
         let x = (mon_pos.x + mon_size.width as i32 - win_w - margin_x).max(mon_pos.x);
         let y = (mon_pos.y + mon_size.height as i32 - win_h - taskbar_y).max(mon_pos.y);

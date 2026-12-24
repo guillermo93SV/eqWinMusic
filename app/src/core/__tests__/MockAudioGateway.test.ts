@@ -38,6 +38,40 @@ describe('MockAudioGateway (Sprint 2 Extensions)', () => {
     await expect(gateway.hideToTray()).resolves.toBeUndefined();
   });
 
+  it('manages WASAPI Pass-Through engine lifecycle and live limiter gain reduction', async () => {
+    const gateway = new MockAudioGateway();
+
+    const captures = await gateway.getCaptureDevices();
+    expect(captures.some((c) => c.isVirtualCable)).toBe(true);
+
+    const standby = await gateway.getEngineStatus();
+    expect(standby.active).toBe(false);
+    expect(standby.mode).toBe('standby');
+    expect(standby.limiterGainReductionDb).toBe(0);
+
+    const running = await gateway.startPassthroughEngine(null, null);
+    expect(running.active).toBe(true);
+    expect(running.mode).toBe('passthrough');
+    expect(running.captureDeviceName).toContain('CABLE Output');
+    expect(running.renderDeviceName).toContain('HT-S40R');
+    expect(running.lastError).toBeNull();
+
+    // Heavy bass boost triggers negative limiter GR when active
+    const boosted = EqProfileModel.createDefault('basic')
+      .updateBand('basic-bass', (b) => b.withGain(9))
+      .withLimiterEnabled(true)
+      .toDto();
+    await gateway.applyDspState(boosted);
+
+    const activeGr = (await gateway.getEngineStatus()).limiterGainReductionDb;
+    expect(activeGr).toBeLessThan(0);
+
+    const stopped = await gateway.stopPassthroughEngine();
+    expect(stopped.active).toBe(false);
+    expect(stopped.mode).toBe('standby');
+    expect(stopped.limiterGainReductionDb).toBe(0);
+  });
+
   it('supports reactive subscriptions for spectrum, DSP state, and devices', async () => {
     vi.useFakeTimers();
     try {

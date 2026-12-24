@@ -11,6 +11,7 @@ function createControlledGateway() {
 
   const gateway: IAudioGateway = {
     getAudioDevices: () => base.getAudioDevices(),
+    getCaptureDevices: () => base.getCaptureDevices(),
     getAppSessions: () => base.getAppSessions(),
     setAppVolume: (id, vol) => base.setAppVolume(id, vol),
     setAppMute: (id, muted) => base.setAppMute(id, muted),
@@ -18,6 +19,9 @@ function createControlledGateway() {
     setMasterVolume: (level) => base.setMasterVolume(level),
     setMasterMute: (muted) => base.setMasterMute(muted),
     getApoStatus: () => base.getApoStatus(),
+    getEngineStatus: () => base.getEngineStatus(),
+    startPassthroughEngine: (cap, ren) => base.startPassthroughEngine(cap, ren),
+    stopPassthroughEngine: () => base.stopPassthroughEngine(),
     getSpectrumFrame: async () => ({
       bins: new Array(64).fill(0),
       peakLeft: 0,

@@ -2,21 +2,34 @@ use std::sync::Arc;
 
 use tauri::State;
 
-use crate::audio::{ApoStatusInspector, LiveSpectrumService};
+use crate::audio::{
+    ApoStatusInspector, CaptureDeviceProvider, LiveSpectrumService, WasapiPassthroughEngine,
+};
 use crate::controller::EqController;
 use crate::domain::error::EqWinResult;
 use crate::domain::models::{
-    ApoStatusDto, AppSessionDto, AudioDeviceDto, DspStateDto, MasterVolumeDto, PresetDto,
-    SpectrumFrameDto,
+    ApoStatusDto, AppSessionDto, AudioDeviceDto, CaptureDeviceDto, DspStateDto, EngineStatusDto,
+    MasterVolumeDto, PresetDto, SpectrumFrameDto,
 };
 
 #[tauri::command]
-pub fn get_audio_devices(controller: State<'_, Arc<EqController>>) -> EqWinResult<Vec<AudioDeviceDto>> {
+pub fn get_audio_devices(
+    controller: State<'_, Arc<EqController>>,
+) -> EqWinResult<Vec<AudioDeviceDto>> {
     controller.get_audio_devices()
 }
 
 #[tauri::command]
-pub fn get_app_sessions(controller: State<'_, Arc<EqController>>) -> EqWinResult<Vec<AppSessionDto>> {
+pub fn get_capture_devices(
+    capture_provider: State<'_, Arc<dyn CaptureDeviceProvider>>,
+) -> EqWinResult<Vec<CaptureDeviceDto>> {
+    capture_provider.list_capture_devices()
+}
+
+#[tauri::command]
+pub fn get_app_sessions(
+    controller: State<'_, Arc<EqController>>,
+) -> EqWinResult<Vec<AppSessionDto>> {
     controller.get_app_sessions()
 }
 
@@ -73,7 +86,9 @@ pub fn delete_preset(
 }
 
 #[tauri::command]
-pub fn get_master_volume(controller: State<'_, Arc<EqController>>) -> EqWinResult<MasterVolumeDto> {
+pub fn get_master_volume(
+    controller: State<'_, Arc<EqController>>,
+) -> EqWinResult<MasterVolumeDto> {
     controller.get_master_volume()
 }
 
@@ -103,4 +118,38 @@ pub fn get_apo_status(
 #[tauri::command]
 pub fn get_spectrum_frame(spectrum: State<'_, Arc<LiveSpectrumService>>) -> SpectrumFrameDto {
     spectrum.latest_frame()
+}
+
+#[tauri::command]
+pub fn get_engine_status(
+    passthrough: State<'_, Arc<WasapiPassthroughEngine>>,
+    inspector: State<'_, Arc<dyn ApoStatusInspector>>,
+) -> EqWinResult<EngineStatusDto> {
+    let mut status = passthrough.status();
+    if !status.active {
+        if let Ok(apo) = inspector.inspect_status() {
+            if apo.telemetry_active {
+                status.active = true;
+                status.mode = "apo".to_string();
+                status.sample_rate_hz = apo.sample_rate_hz;
+            }
+        }
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn start_passthrough_engine(
+    capture_device_id: Option<String>,
+    render_device_id: Option<String>,
+    passthrough: State<'_, Arc<WasapiPassthroughEngine>>,
+) -> EqWinResult<EngineStatusDto> {
+    passthrough.start(capture_device_id, render_device_id)
+}
+
+#[tauri::command]
+pub fn stop_passthrough_engine(
+    passthrough: State<'_, Arc<WasapiPassthroughEngine>>,
+) -> EqWinResult<EngineStatusDto> {
+    Ok(passthrough.stop())
 }

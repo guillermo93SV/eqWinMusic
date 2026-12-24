@@ -4,6 +4,7 @@ pub mod models;
 
 pub use error::{EqWinError, EqWinResult};
 pub use models::{
-    ApoStatusDto, AppSessionDto, AudioDeviceDto, ChannelMask, DeviceType, DspStateDto, EqBandDto,
-    EqMode, FilterType, MasterVolumeDto, PresetCategory, PresetDto, SpectrumFrameDto,
+    ApoStatusDto, AppSessionDto, AudioDeviceDto, CaptureDeviceDto, ChannelMask, DeviceType,
+    DspStateDto, EngineStatusDto, EqBandDto, EqMode, FilterType, MasterVolumeDto, PresetCategory,
+    PresetDto, SpectrumFrameDto,
 };

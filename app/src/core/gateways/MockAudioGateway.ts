@@ -5,12 +5,15 @@ import type {
   ApoStatusDto,
   AppSessionDto,
   AudioDeviceDto,
+  CaptureDeviceDto,
   DspStateDto,
+  EngineStatusDto,
   MasterVolumeDto,
   PresetDto,
   SpectrumFrameDto,
 } from '../models/AudioTypes';
 import { SpectrumSimulator } from '../rendering/SpectrumSimulator';
+import { EngineRoutingHelper } from '../services/EngineRoutingHelper';
 import type { IAudioGateway, UnsubscribeFn } from './IAudioGateway';
 
 interface MockSessionSeed extends AppSessionDto {
@@ -20,15 +23,27 @@ interface MockSessionSeed extends AppSessionDto {
 
 /**
  * Realistic in-memory audio gateway for browser preview and unit testing.
- * Simulates Windows endpoints, master volume, APO status, real-time spectrum
- * subscriptions, per-app sessions with animated VU meters, and preset CRUD.
+ * Simulates Windows endpoints, VB-Cable pass-through routing, live limiter GR,
+ * master volume, APO status, spectrum subscriptions, app sessions, and presets.
  */
 export class MockAudioGateway implements IAudioGateway {
   private readonly devices: AudioDeviceDto[] = [
     {
+      id: 'dev-vbcable-in',
+      name: 'CABLE Input (VB-Audio Virtual Cable)',
+      isDefault: false,
+      deviceType: 'usb',
+    },
+    {
+      id: 'dev-sony-hts40r',
+      name: 'Speakers (HT-S40R)',
+      isDefault: true,
+      deviceType: 'speakers',
+    },
+    {
       id: 'dev-sony-xm5',
       name: 'Sony WH-1000XM5 Stereo',
-      isDefault: true,
+      isDefault: false,
       deviceType: 'bluetooth',
     },
     {
@@ -38,16 +53,23 @@ export class MockAudioGateway implements IAudioGateway {
       deviceType: 'headphones',
     },
     {
-      id: 'dev-studio-monitors',
-      name: 'Desktop Studio Monitors (Realtek)',
-      isDefault: false,
-      deviceType: 'speakers',
-    },
-    {
       id: 'dev-lg-hdmi',
       name: 'LG UltraGear HDMI Audio',
       isDefault: false,
       deviceType: 'hdmi',
+    },
+  ];
+
+  private readonly captureDevices: CaptureDeviceDto[] = [
+    {
+      id: 'cap-vbcable-out',
+      name: 'CABLE Output (VB-Audio Virtual Cable)',
+      isVirtualCable: true,
+    },
+    {
+      id: 'cap-usb-mic',
+      name: 'Microphone (USB Studio Interface)',
+      isVirtualCable: false,
     },
   ];
 
@@ -112,6 +134,17 @@ export class MockAudioGateway implements IAudioGateway {
   private masterVolume: MasterVolumeDto = { level: 0.78, muted: false };
   private dspState: DspStateDto;
   private userPresets: PresetDto[];
+  private engineStatus: EngineStatusDto = {
+    active: false,
+    mode: 'standby',
+    captureDeviceId: null,
+    captureDeviceName: null,
+    renderDeviceId: null,
+    renderDeviceName: null,
+    sampleRateHz: 48000,
+    limiterGainReductionDb: 0,
+    lastError: null,
+  };
 
   constructor(initialPresets: PresetDto[] = []) {
     this.dspState = EqProfileModel.createDefault('advanced').toDto();
@@ -120,6 +153,10 @@ export class MockAudioGateway implements IAudioGateway {
 
   async getAudioDevices(): Promise<AudioDeviceDto[]> {
     return this.devices.map((device) => ({ ...device }));
+  }
+
+  async getCaptureDevices(): Promise<CaptureDeviceDto[]> {
+    return this.captureDevices.map((device) => ({ ...device }));
   }
 
   async getAppSessions(): Promise<AppSessionDto[]> {
@@ -184,6 +221,61 @@ export class MockAudioGateway implements IAudioGateway {
       peakLeft: frame.peakLeft,
       peakRight: frame.peakRight,
     };
+  }
+
+  async getEngineStatus(): Promise<EngineStatusDto> {
+    return {
+      ...this.engineStatus,
+      limiterGainReductionDb: this.computeMockLimiterGrDb(),
+    };
+  }
+
+  async startPassthroughEngine(
+    captureDeviceId: string | null,
+    renderDeviceId: string | null,
+  ): Promise<EngineStatusDto> {
+    const capture =
+      (captureDeviceId ? this.captureDevices.find((c) => c.id === captureDeviceId) : null) ??
+      EngineRoutingHelper.pickDefaultCaptureDevice(this.captureDevices);
+    const physicalOutputs = EngineRoutingHelper.filterPhysicalRenderDevices(this.devices);
+    const render =
+      (renderDeviceId ? this.devices.find((d) => d.id === renderDeviceId) : null) ??
+      EngineRoutingHelper.pickDefaultPhysicalRenderDevice(physicalOutputs);
+
+    if (!capture || !render) {
+      this.engineStatus = {
+        ...this.engineStatus,
+        active: false,
+        mode: 'standby',
+        limiterGainReductionDb: 0,
+        lastError: 'Unable to locate VB-Cable capture or physical output device.',
+      };
+      return this.getEngineStatus();
+    }
+
+    this.engineStatus = {
+      active: true,
+      mode: 'passthrough',
+      captureDeviceId: capture.id,
+      captureDeviceName: capture.name,
+      renderDeviceId: render.id,
+      renderDeviceName: render.name,
+      sampleRateHz: 48000,
+      limiterGainReductionDb: 0,
+      lastError: null,
+    };
+    return this.getEngineStatus();
+  }
+
+  async stopPassthroughEngine(): Promise<EngineStatusDto> {
+    this.engineStatus = {
+      ...this.engineStatus,
+      active: false,
+      mode: 'standby',
+      limiterGainReductionDb: 0,
+      lastError: null,
+    };
+    return this.getEngineStatus();
   }
 
   async getSpectrumFrame(): Promise<SpectrumFrameDto> {
@@ -254,6 +346,29 @@ export class MockAudioGateway implements IAudioGateway {
 
   async startWindowDrag(): Promise<void> {
     // No-op outside native Tauri desktop runtime
+  }
+
+  private computeMockLimiterGrDb(): number {
+    if (
+      !this.engineStatus.active ||
+      this.dspState.bypass ||
+      !this.dspState.limiterEnabled ||
+      this.masterVolume.muted
+    ) {
+      return 0;
+    }
+
+    const maxBandBoost = this.dspState.bands.reduce(
+      (max, band) => (band.enabled && band.gainDb > max ? band.gainDb : max),
+      0,
+    );
+    const netHeadroomExceedDb = maxBandBoost + this.dspState.preampDb - 2.5;
+    if (netHeadroomExceedDb <= 0) {
+      return 0;
+    }
+
+    const pulse = 0.55 + 0.45 * Math.abs(Math.sin(Date.now() / 360));
+    return AudioMath.round(-Math.min(12, netHeadroomExceedDb * 0.55 * pulse), 1);
   }
 
   private buildMockSpectrumFrame(deltaSec: number): SpectrumFrameDto {

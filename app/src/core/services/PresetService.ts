@@ -30,8 +30,65 @@ function buildIsoPreset(
   };
 }
 
+const CLEAN_BASS_PUNCH_PRESET: PresetDto = {
+  id: 'factory-clean-bass-punch',
+  name: 'Clean Bass Punch',
+  category: 'factory',
+  mode: 'expert',
+  preampDb: -2.0,
+  deviceId: null,
+  bands: [
+    {
+      id: 'cbp-hp-24',
+      filterType: 'highPass',
+      frequencyHz: 24,
+      gainDb: 0,
+      qFactor: 0.707,
+      channelMask: 'both',
+      enabled: true,
+    },
+    {
+      id: 'cbp-ls-55',
+      filterType: 'lowShelf',
+      frequencyHz: 55,
+      gainDb: 7.5,
+      qFactor: 0.707,
+      channelMask: 'both',
+      enabled: true,
+    },
+    {
+      id: 'cbp-pk-115',
+      filterType: 'peaking',
+      frequencyHz: 115,
+      gainDb: 3.0,
+      qFactor: 1.2,
+      channelMask: 'both',
+      enabled: true,
+    },
+    {
+      id: 'cbp-pk-260',
+      filterType: 'peaking',
+      frequencyHz: 260,
+      gainDb: -1.8,
+      qFactor: 1.4,
+      channelMask: 'both',
+      enabled: true,
+    },
+    {
+      id: 'cbp-pk-3500',
+      filterType: 'peaking',
+      frequencyHz: 3500,
+      gainDb: 1.2,
+      qFactor: 1.3,
+      channelMask: 'both',
+      enabled: true,
+    },
+  ],
+};
+
 const FACTORY_PRESETS: readonly PresetDto[] = [
   buildIsoPreset('factory-flat', 'Flat', 0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+  CLEAN_BASS_PUNCH_PRESET,
   buildIsoPreset('factory-bass-boost', 'Bass Boost', -4.0, [5.5, 4.8, 3.2, 1.2, 0, 0, 0.5, 0.8, 0.5, 0]),
   buildIsoPreset('factory-vocal-clarity', 'Vocal Clarity', -2.5, [-1.5, -1.0, -0.5, 0.5, 1.8, 3.0, 3.4, 2.2, 0.8, 0]),
   buildIsoPreset('factory-late-night', 'Late Night', -2.0, [-3.0, -1.8, 0.5, 1.5, 2.0, 2.2, 1.5, -0.5, -2.0, -3.0]),

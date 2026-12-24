@@ -1,5 +1,5 @@
 use std::ptr::addr_of_mut;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::domain::error::EqWinResult;
 use crate::domain::models::DspStateDto;
@@ -7,6 +7,48 @@ use crate::ipc::layout::{
     DspParametersSnapshot, SeqlockBlock, SharedMemoryLayout, TelemetryRingLayout,
     TelemetrySnapshot, EQWIN_GLOBAL_SHM_NAME, EQWIN_LOCAL_SHM_NAME,
 };
+
+/// Decorator implementing `DspBridge` that forwards every state update to an additional
+/// real-time listener (such as `WasapiPassthroughEngine`) alongside the primary IPC bridge.
+pub struct FanoutDspBridge {
+    primary: Arc<dyn DspBridge>,
+    on_publish: Arc<dyn Fn(&DspStateDto) + Send + Sync>,
+}
+
+impl FanoutDspBridge {
+    pub fn new<F>(primary: Arc<dyn DspBridge>, on_publish: F) -> Self
+    where
+        F: Fn(&DspStateDto) + Send + Sync + 'static,
+    {
+        Self {
+            primary,
+            on_publish: Arc::new(on_publish),
+        }
+    }
+}
+
+impl DspBridge for FanoutDspBridge {
+    fn publish_state(&self, state: &DspStateDto) -> EqWinResult<()> {
+        (self.on_publish)(state);
+        self.primary.publish_state(state)
+    }
+
+    fn is_connected(&self) -> bool {
+        self.primary.is_connected()
+    }
+
+    fn shared_memory_mode(&self) -> &'static str {
+        self.primary.shared_memory_mode()
+    }
+
+    fn read_telemetry_samples(&self, out: &mut [f32]) -> Option<TelemetrySnapshot> {
+        self.primary.read_telemetry_samples(out)
+    }
+
+    fn peek_telemetry_meta(&self) -> Option<TelemetrySnapshot> {
+        self.primary.peek_telemetry_meta()
+    }
+}
 
 /// Active transport backing the shared memory IPC bridge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

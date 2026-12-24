@@ -2,7 +2,9 @@ import type {
   ApoStatusDto,
   AppSessionDto,
   AudioDeviceDto,
+  CaptureDeviceDto,
   DspStateDto,
+  EngineStatusDto,
   MasterVolumeDto,
   PresetDto,
   SpectrumFrameDto,
@@ -16,6 +18,7 @@ export type UnsubscribeFn = () => void;
  */
 export interface IAudioGateway {
   getAudioDevices(): Promise<AudioDeviceDto[]>;
+  getCaptureDevices(): Promise<CaptureDeviceDto[]>;
   getAppSessions(): Promise<AppSessionDto[]>;
   setAppVolume(sessionId: string, volume: number): Promise<void>;
   setAppMute(sessionId: string, muted: boolean): Promise<void>;
@@ -23,6 +26,12 @@ export interface IAudioGateway {
   setMasterVolume(level: number): Promise<void>;
   setMasterMute(muted: boolean): Promise<void>;
   getApoStatus(): Promise<ApoStatusDto>;
+  getEngineStatus(): Promise<EngineStatusDto>;
+  startPassthroughEngine(
+    captureDeviceId: string | null,
+    renderDeviceId: string | null,
+  ): Promise<EngineStatusDto>;
+  stopPassthroughEngine(): Promise<EngineStatusDto>;
   getSpectrumFrame(): Promise<SpectrumFrameDto>;
   subscribeToSpectrum(callback: (frame: SpectrumFrameDto) => void): Promise<UnsubscribeFn>;
   subscribeToDevicesChanged(callback: (devices: AudioDeviceDto[]) => void): Promise<UnsubscribeFn>;

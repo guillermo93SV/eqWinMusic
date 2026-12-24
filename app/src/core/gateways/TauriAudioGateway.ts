@@ -5,7 +5,9 @@ import type {
   ApoStatusDto,
   AppSessionDto,
   AudioDeviceDto,
+  CaptureDeviceDto,
   DspStateDto,
+  EngineStatusDto,
   MasterVolumeDto,
   PresetDto,
   SpectrumFrameDto,
@@ -14,11 +16,15 @@ import type { IAudioGateway, UnsubscribeFn } from './IAudioGateway';
 
 /**
  * Production Tauri 2 IPC gateway invoking Rust backend commands
- * and subscribing to real-time Windows WASAPI / APO events.
+ * and subscribing to real-time Windows WASAPI / Pass-Through / APO events.
  */
 export class TauriAudioGateway implements IAudioGateway {
   async getAudioDevices(): Promise<AudioDeviceDto[]> {
     return invoke<AudioDeviceDto[]>('get_audio_devices');
+  }
+
+  async getCaptureDevices(): Promise<CaptureDeviceDto[]> {
+    return invoke<CaptureDeviceDto[]>('get_capture_devices');
   }
 
   async getAppSessions(): Promise<AppSessionDto[]> {
@@ -47,6 +53,24 @@ export class TauriAudioGateway implements IAudioGateway {
 
   async getApoStatus(): Promise<ApoStatusDto> {
     return invoke<ApoStatusDto>('get_apo_status');
+  }
+
+  async getEngineStatus(): Promise<EngineStatusDto> {
+    return invoke<EngineStatusDto>('get_engine_status');
+  }
+
+  async startPassthroughEngine(
+    captureDeviceId: string | null,
+    renderDeviceId: string | null,
+  ): Promise<EngineStatusDto> {
+    return invoke<EngineStatusDto>('start_passthrough_engine', {
+      captureDeviceId,
+      renderDeviceId,
+    });
+  }
+
+  async stopPassthroughEngine(): Promise<EngineStatusDto> {
+    return invoke<EngineStatusDto>('stop_passthrough_engine');
   }
 
   async getSpectrumFrame(): Promise<SpectrumFrameDto> {

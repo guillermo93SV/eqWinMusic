@@ -14,6 +14,8 @@ import type {
   AppSessionDto,
   AudioDeviceDto,
   AutoEqProfileEntry,
+  CaptureDeviceDto,
+  EngineStatusDto,
   EqBandDto,
   EqMode,
   MasterVolumeDto,
@@ -44,9 +46,11 @@ export function App() {
   );
 
   const [devices, setDevices] = useState<AudioDeviceDto[]>([]);
+  const [captureDevices, setCaptureDevices] = useState<CaptureDeviceDto[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [masterVolume, setMasterVolume] = useState<MasterVolumeDto>({ level: 0.8, muted: false });
   const [apoStatus, setApoStatus] = useState<ApoStatusDto | null>(null);
+  const [engineStatus, setEngineStatus] = useState<EngineStatusDto | null>(null);
   const [sessions, setSessions] = useState<AppSessionDto[]>([]);
   const [presets, setPresets] = useState<PresetDto[]>([]);
   const [profile, setProfile] = useState<EqProfileModel>(() =>
@@ -79,17 +83,21 @@ export function App() {
     const unsubs: Array<() => void> = [];
 
     async function bootstrap() {
-      const [devList, dspDto, allPresets, appList, masterVol, status] = await Promise.all([
-        gateway.getAudioDevices(),
-        gateway.getDspState(),
-        presetService.listAllPresets(),
-        gateway.getAppSessions(),
-        gateway.getMasterVolume(),
-        gateway.getApoStatus(),
-      ]);
+      const [devList, capList, dspDto, allPresets, appList, masterVol, status, engStatus] =
+        await Promise.all([
+          gateway.getAudioDevices(),
+          gateway.getCaptureDevices(),
+          gateway.getDspState(),
+          presetService.listAllPresets(),
+          gateway.getAppSessions(),
+          gateway.getMasterVolume(),
+          gateway.getApoStatus(),
+          gateway.getEngineStatus(),
+        ]);
       if (!active) return;
 
       setDevices(devList);
+      setCaptureDevices(capList);
       const defaultDev = devList.find((d) => d.isDefault) ?? devList[0];
       const devId = defaultDev?.id ?? '';
       setSelectedDeviceId(devId);
@@ -97,6 +105,7 @@ export function App() {
       setSessions(appList);
       setMasterVolume(masterVol);
       setApoStatus(status);
+      setEngineStatus(engStatus);
 
       const loadedProfile = EqProfileModel.fromDto(dspDto);
       lastAppliedJsonRef.current = JSON.stringify(dspDto);
@@ -111,6 +120,7 @@ export function App() {
       const unsubDevices = await gateway.subscribeToDevicesChanged((nextDevices) => {
         if (!active) return;
         setDevices(nextDevices);
+        void gateway.getCaptureDevices().then((caps) => active && setCaptureDevices(caps));
         const nextDefault = nextDevices.find((d) => d.isDefault) ?? nextDevices[0];
         if (nextDefault) {
           setSelectedDeviceId(nextDefault.id);
@@ -163,6 +173,25 @@ export function App() {
     };
   }, [gateway, presetService, spectrumController]);
 
+  // Live Engine Status & Anti-Distortion Limiter GR polling (200 ms active / 500 ms Tauri standby)
+  const isEngineActive = Boolean(engineStatus?.active);
+  useEffect(() => {
+    if (!isTauri && !isEngineActive) return;
+    let cancelled = false;
+    const pollMs = isEngineActive ? 200 : 500;
+
+    const timer = window.setInterval(() => {
+      void gateway.getEngineStatus().then((next) => {
+        if (!cancelled) setEngineStatus(next);
+      });
+    }, pollMs);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [gateway, isTauri, isEngineActive]);
+
   // Live Windows App Mixer VU & session polling (~150 ms while Mixer tab is open)
   useEffect(() => {
     if (activeTab !== 'mixer') return;
@@ -188,6 +217,19 @@ export function App() {
     if (linked) {
       commitProfile(profile.applyPreset(linked));
     }
+  };
+
+  const handleStartPassthrough = async (
+    captureDeviceId: string | null,
+    renderDeviceId: string | null,
+  ) => {
+    const nextStatus = await gateway.startPassthroughEngine(captureDeviceId, renderDeviceId);
+    setEngineStatus(nextStatus);
+  };
+
+  const handleStopPassthrough = async () => {
+    const nextStatus = await gateway.stopPassthroughEngine();
+    setEngineStatus(nextStatus);
   };
 
   const handleMasterVolumeChange = (level: number) => {
@@ -284,19 +326,19 @@ export function App() {
   const currentDevice = devices.find((d) => d.id === selectedDeviceId) ?? null;
 
   return (
-    <main
-      className={`popover-shell ${isTauri ? 'popover-shell--desktop' : ''} ${
-        profile.bypass ? 'popover-shell--bypassed' : ''
-      }`}
-    >
+    <main className={`popover-shell ${profile.bypass ? 'popover-shell--bypassed' : ''}`}>
       <HeaderBar
         devices={devices}
+        captureDevices={captureDevices}
         selectedDeviceId={selectedDeviceId}
         enabled={!profile.bypass}
         apoStatus={apoStatus}
+        engineStatus={engineStatus}
         isTauri={isTauri}
         onSelectDevice={(id) => void handleSelectDevice(id)}
         onToggleEnabled={() => commitProfile(profile.withBypass(!profile.bypass))}
+        onStartPassthrough={handleStartPassthrough}
+        onStopPassthrough={handleStopPassthrough}
         onHideToTray={() => void gateway.hideToTray()}
         onStartDrag={() => void gateway.startWindowDrag()}
       />
@@ -306,6 +348,8 @@ export function App() {
         preampDb={profile.preampDb}
         balance={profile.balance}
         limiterEnabled={profile.limiterEnabled}
+        engineActive={isEngineActive}
+        limiterGainReductionDb={engineStatus?.limiterGainReductionDb ?? 0}
         suggestedPreampDb={suggestedPreampDb}
         onChangeMasterVolume={handleMasterVolumeChange}
         onToggleMasterMute={handleMasterMuteToggle}
@@ -374,13 +418,18 @@ export function App() {
 
       <footer className="footer-bar mono">
         <span>
-          {apoStatus?.activeOnDefaultDevice
-            ? 'GFX APO · Real-Time Engine'
-            : isTauri
-              ? 'WASAPI Loopback Telemetry'
-              : 'Preview Mode (Mock Gateway)'}
+          {engineStatus?.active && engineStatus.mode === 'passthrough'
+            ? 'WASAPI Pass-Through · Live DSP'
+            : apoStatus?.activeOnDefaultDevice && apoStatus.telemetryActive
+              ? 'GFX APO · Real-Time Engine'
+              : isTauri
+                ? 'WASAPI Loopback Telemetry'
+                : 'Preview Mode (Mock Gateway)'}
         </span>
-        <span>{((apoStatus?.sampleRateHz ?? 48000) / 1000).toFixed(0)} kHz · 32-bit Float</span>
+        <span>
+          {((engineStatus?.sampleRateHz ?? apoStatus?.sampleRateHz ?? 48000) / 1000).toFixed(0)} kHz ·
+          32-bit Float
+        </span>
       </footer>
     </main>
   );

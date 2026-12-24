@@ -12,17 +12,31 @@ import {
   Usb,
   Volume2,
 } from 'lucide-react';
-import type { ApoStatusDto, AudioDeviceDto, AudioDeviceType } from '../core/models/AudioTypes';
+import type {
+  ApoStatusDto,
+  AudioDeviceDto,
+  AudioDeviceType,
+  CaptureDeviceDto,
+  EngineStatusDto,
+} from '../core/models/AudioTypes';
+import { EngineRoutingHelper } from '../core/services/EngineRoutingHelper';
 import { ApoStatusBanner } from './ApoStatusBanner';
 
 export interface HeaderBarProps {
   readonly devices: readonly AudioDeviceDto[];
+  readonly captureDevices: readonly CaptureDeviceDto[];
   readonly selectedDeviceId: string;
   readonly enabled: boolean;
   readonly apoStatus: ApoStatusDto | null;
+  readonly engineStatus: EngineStatusDto | null;
   readonly isTauri: boolean;
   readonly onSelectDevice: (deviceId: string) => void;
   readonly onToggleEnabled: () => void;
+  readonly onStartPassthrough: (
+    captureDeviceId: string | null,
+    renderDeviceId: string | null,
+  ) => Promise<void>;
+  readonly onStopPassthrough: () => Promise<void>;
   readonly onHideToTray: () => void;
   readonly onStartDrag: () => void;
 }
@@ -46,18 +60,21 @@ function renderDeviceIcon(type: AudioDeviceType) {
 
 export function HeaderBar({
   devices,
+  captureDevices,
   selectedDeviceId,
   enabled,
   apoStatus,
+  engineStatus,
   isTauri,
   onSelectDevice,
   onToggleEnabled,
+  onStartPassthrough,
+  onStopPassthrough,
   onHideToTray,
   onStartDrag,
 }: HeaderBarProps) {
-  const [statusOpen, setStatusOpen] = useState(false);
+  const [routingOpen, setRoutingOpen] = useState(false);
   const activeDevice = devices.find((d) => d.id === selectedDeviceId) ?? devices[0];
-  const apoActive = Boolean(apoStatus?.activeOnDefaultDevice);
 
   const handleDragMouseDown = (event: MouseEvent<HTMLElement>) => {
     if (!isTauri || event.button !== 0) return;
@@ -67,9 +84,25 @@ export function HeaderBar({
     onStartDrag();
   };
 
+  const isPassthroughLive = Boolean(engineStatus?.active && engineStatus.mode === 'passthrough');
+  const isApoLive = Boolean(apoStatus?.activeOnDefaultDevice && apoStatus.telemetryActive);
+  const isEngineLive = isPassthroughLive || isApoLive;
+
+  const pillLabel = isPassthroughLive
+    ? 'DSP Live · Pass-Through'
+    : isApoLive
+      ? 'APO Active'
+      : 'DSP Standby';
+  const routeLabel =
+    isPassthroughLive && engineStatus ? EngineRoutingHelper.formatRouteLabel(engineStatus) : null;
+
   return (
     <header className="header-stack">
-      <div className="header-bar header-bar--draggable" data-tauri-drag-region onMouseDown={handleDragMouseDown}>
+      <div
+        className="header-bar header-bar--draggable"
+        data-tauri-drag-region
+        onMouseDown={handleDragMouseDown}
+      >
         <div className="brand-lockup" data-tauri-drag-region>
           <div className="brand-badge" aria-hidden="true" data-tauri-drag-region>
             <AudioWaveform size={17} strokeWidth={2.2} />
@@ -128,34 +161,39 @@ export function HeaderBar({
         </div>
       </div>
 
-      {apoStatus && (
-        <div
-          className="header-status-strip header-bar--draggable"
-          data-tauri-drag-region
-          onMouseDown={handleDragMouseDown}
+      <div
+        className="header-status-strip header-bar--draggable"
+        data-tauri-drag-region
+        onMouseDown={handleDragMouseDown}
+      >
+        <button
+          type="button"
+          className={`apo-pill ${isEngineLive ? 'apo-pill--active' : 'apo-pill--standby'}`}
+          aria-expanded={routingOpen}
+          aria-controls="apo-status-disclosure"
+          onClick={() => setRoutingOpen((prev) => !prev)}
         >
-          <button
-            type="button"
-            className={`apo-pill ${apoActive ? 'apo-pill--active' : 'apo-pill--standby'}`}
-            aria-expanded={statusOpen}
-            aria-controls="apo-status-disclosure"
-            onClick={() => setStatusOpen((prev) => !prev)}
-          >
-            <span className="apo-pill-dot" aria-hidden="true" />
-            <span>{apoActive ? 'APO Active' : 'Loopback / APO Standby'}</span>
-            <span className="apo-pill-rate mono">
-              {(apoStatus.sampleRateHz / 1000).toFixed(0)}kHz
-            </span>
-            {statusOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
-          </button>
+          <span className="apo-pill-dot" aria-hidden="true" />
+          <span>{pillLabel}</span>
+          {routingOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+        </button>
 
-          <span className="drag-hint mono" data-tauri-drag-region>
-            {isTauri ? 'Drag bar to move' : 'Browser preview'}
-          </span>
-        </div>
+        <span className="drag-hint mono" data-tauri-drag-region title={routeLabel ?? undefined}>
+          {routeLabel ?? (isTauri ? 'Click pill to route DSP' : 'Browser preview')}
+        </span>
+      </div>
+
+      {routingOpen && (
+        <ApoStatusBanner
+          status={apoStatus}
+          engineStatus={engineStatus}
+          captureDevices={captureDevices}
+          renderDevices={devices}
+          isTauri={isTauri}
+          onStartPassthrough={onStartPassthrough}
+          onStopPassthrough={onStopPassthrough}
+        />
       )}
-
-      {statusOpen && apoStatus && <ApoStatusBanner status={apoStatus} isTauri={isTauri} />}
     </header>
   );
 }

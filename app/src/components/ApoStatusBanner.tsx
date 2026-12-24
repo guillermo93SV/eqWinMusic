@@ -1,78 +1,196 @@
-import { useState } from 'react';
-import { Check, Copy, Cpu, Terminal } from 'lucide-react';
-import type { ApoStatusDto } from '../core/models/AudioTypes';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, ArrowRight, Play, Square } from 'lucide-react';
+import type {
+  ApoStatusDto,
+  AudioDeviceDto,
+  CaptureDeviceDto,
+  EngineStatusDto,
+} from '../core/models/AudioTypes';
+import { EngineRoutingHelper } from '../core/services/EngineRoutingHelper';
 
 export interface ApoStatusBannerProps {
-  readonly status: ApoStatusDto;
+  readonly status: ApoStatusDto | null;
+  readonly engineStatus: EngineStatusDto | null;
+  readonly captureDevices: readonly CaptureDeviceDto[];
+  readonly renderDevices: readonly AudioDeviceDto[];
   readonly isTauri: boolean;
+  readonly onStartPassthrough: (
+    captureDeviceId: string | null,
+    renderDeviceId: string | null,
+  ) => Promise<void>;
+  readonly onStopPassthrough: () => Promise<void>;
 }
 
-const INSTALL_CMD = 'eqwin_apo_ctl install';
+/**
+ * Live DSP Engine Routing drawer allowing users to route Virtual Cable capture
+ * through eqWinMusic's real-time WASAPI Pass-Through DSP to physical speakers.
+ */
+export function ApoStatusBanner({
+  status,
+  engineStatus,
+  captureDevices,
+  renderDevices,
+  isTauri,
+  onStartPassthrough,
+  onStopPassthrough,
+}: ApoStatusBannerProps) {
+  const physicalOutputs = useMemo(
+    () => EngineRoutingHelper.filterPhysicalRenderDevices(renderDevices),
+    [renderDevices],
+  );
 
-export function ApoStatusBanner({ status, isTauri }: ApoStatusBannerProps) {
-  const [copied, setCopied] = useState(false);
+  const defaultCapture = useMemo(
+    () => EngineRoutingHelper.pickDefaultCaptureDevice(captureDevices),
+    [captureDevices],
+  );
+  const defaultRender = useMemo(
+    () => EngineRoutingHelper.pickDefaultPhysicalRenderDevice(physicalOutputs),
+    [physicalOutputs],
+  );
 
-  const handleCopy = async () => {
+  const [selectedCaptureId, setSelectedCaptureId] = useState<string>(
+    engineStatus?.captureDeviceId ?? defaultCapture?.id ?? '',
+  );
+  const [selectedRenderId, setSelectedRenderId] = useState<string>(
+    engineStatus?.renderDeviceId ?? defaultRender?.id ?? '',
+  );
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!selectedCaptureId && defaultCapture) {
+      setSelectedCaptureId(defaultCapture.id);
+    }
+  }, [selectedCaptureId, defaultCapture]);
+
+  useEffect(() => {
+    if (!selectedRenderId && defaultRender) {
+      setSelectedRenderId(defaultRender.id);
+    }
+  }, [selectedRenderId, defaultRender]);
+
+  const isPassthroughRunning = Boolean(
+    engineStatus?.active && engineStatus.mode === 'passthrough',
+  );
+  const hasVirtualCable = captureDevices.some((c) => c.isVirtualCable);
+  const sampleRateKhz = ((engineStatus?.sampleRateHz ?? status?.sampleRateHz ?? 48000) / 1000).toFixed(
+    1,
+  );
+
+  const handleToggleEngine = async () => {
+    setBusy(true);
     try {
-      await navigator.clipboard.writeText(INSTALL_CMD);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard may be unavailable in restricted contexts
+      if (isPassthroughRunning) {
+        await onStopPassthrough();
+      } else {
+        await onStartPassthrough(selectedCaptureId || null, selectedRenderId || null);
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
-  const ipcLabel =
-    status.sharedMemoryMode === 'global'
-      ? 'Global\\ (System)'
-      : status.sharedMemoryMode === 'local'
-        ? 'Local\\ (Session)'
-        : 'In-Memory';
-
   return (
-    <div id="apo-status-disclosure" className="apo-banner" role="region" aria-label="APO Engine Details">
-      <div className="apo-banner-grid mono">
-        <div className="apo-stat">
-          <span className="apo-stat-label">Engine</span>
-          <span className={status.activeOnDefaultDevice ? 'apo-stat-ok' : 'apo-stat-warn'}>
-            {status.activeOnDefaultDevice ? 'GFX APO Active' : isTauri ? 'WASAPI Loopback' : 'Preview Mock'}
-          </span>
-        </div>
-        <div className="apo-stat">
-          <span className="apo-stat-label">IPC Mode</span>
-          <span>{ipcLabel}</span>
-        </div>
-        <div className="apo-stat">
-          <span className="apo-stat-label">Sample Rate</span>
-          <span>{(status.sampleRateHz / 1000).toFixed(1)} kHz</span>
-        </div>
-        <div className="apo-stat">
-          <span className="apo-stat-label">APO DLL</span>
-          <span>{status.dllRegistered ? 'Registered' : 'Not Installed'}</span>
-        </div>
+    <div
+      id="apo-status-disclosure"
+      className="apo-banner"
+      role="region"
+      aria-label="Live DSP Engine Routing"
+    >
+      <div className="routing-head">
+        <span className="routing-title">Live WASAPI Pass-Through Routing</span>
+        <span className="mono routing-rate">{sampleRateKhz} kHz · 32-bit</span>
       </div>
 
-      {!status.activeOnDefaultDevice && (
-        <div className="apo-install-hint">
-          <div className="apo-install-text">
-            <Cpu size={12} aria-hidden="true" />
-            <span>Enable system-wide low-latency DSP via elevated terminal:</span>
-          </div>
-          <div className="apo-cmd-row">
-            <code className="apo-cmd mono">
-              <Terminal size={11} aria-hidden="true" />
-              {INSTALL_CMD}
-            </code>
-            <button
-              type="button"
-              className="mini-badge-btn"
-              onClick={() => void handleCopy()}
-              aria-label="Copy APO install command"
-            >
-              {copied ? <Check size={11} /> : <Copy size={11} />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
-            </button>
-          </div>
+      <div className="routing-grid">
+        <label className="routing-field">
+          <span className="apo-stat-label">Capture Input (Virtual Cable)</span>
+          <select
+            className="inspector-select routing-select"
+            aria-label="Pass-Through capture input device"
+            value={selectedCaptureId}
+            disabled={isPassthroughRunning || busy}
+            onChange={(e) => setSelectedCaptureId(e.target.value)}
+          >
+            {captureDevices.length === 0 ? (
+              <option value="">No capture devices detected</option>
+            ) : (
+              captureDevices.map((dev) => (
+                <option key={dev.id} value={dev.id}>
+                  {dev.isVirtualCable ? `★ ${dev.name}` : dev.name}
+                </option>
+              ))
+            )}
+          </select>
+        </label>
+
+        <span className="routing-arrow" aria-hidden="true">
+          <ArrowRight size={13} />
+        </span>
+
+        <label className="routing-field">
+          <span className="apo-stat-label">Physical Output Target</span>
+          <select
+            className="inspector-select routing-select"
+            aria-label="Pass-Through physical output device"
+            value={selectedRenderId}
+            disabled={isPassthroughRunning || busy}
+            onChange={(e) => setSelectedRenderId(e.target.value)}
+          >
+            {physicalOutputs.length === 0 ? (
+              <option value="">No physical speakers detected</option>
+            ) : (
+              physicalOutputs.map((dev) => (
+                <option key={dev.id} value={dev.id}>
+                  {dev.name}
+                </option>
+              ))
+            )}
+          </select>
+        </label>
+      </div>
+
+      <div className="routing-actions">
+        <button
+          type="button"
+          className={`engine-toggle-btn ${
+            isPassthroughRunning ? 'engine-toggle-btn--stop' : 'engine-toggle-btn--start'
+          }`}
+          disabled={busy || (!isPassthroughRunning && physicalOutputs.length === 0)}
+          onClick={() => void handleToggleEngine()}
+        >
+          {isPassthroughRunning ? <Square size={11} /> : <Play size={11} />}
+          <span>
+            {busy
+              ? 'Applying…'
+              : isPassthroughRunning
+                ? 'Stop Live EQ'
+                : 'Start Live EQ'}
+          </span>
+        </button>
+
+        <span className="routing-setup-note">
+          Set Windows output to <strong>CABLE Input</strong> and target your speakers (e.g.{' '}
+          <strong>HT-S40R</strong>).
+        </span>
+      </div>
+
+      {(engineStatus?.lastError || (!hasVirtualCable && isTauri)) && (
+        <div className="routing-error" role="alert">
+          <AlertTriangle size={13} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
+          <span>
+            {engineStatus?.lastError ??
+              'VB-Cable not detected yet. Install VB-Audio Virtual Cable, set Windows output to CABLE Input, and pick your physical speakers above.'}
+          </span>
+        </div>
+      )}
+
+      {status && (
+        <div className="apo-banner-meta mono">
+          <span>
+            APO: {status.activeOnDefaultDevice && status.telemetryActive ? 'Active' : 'Standby'}
+          </span>
+          <span>IPC: {status.sharedMemoryMode.toUpperCase()}</span>
+          <span>DLL: {status.dllRegistered ? 'Registered' : 'Not Installed'}</span>
         </div>
       )}
     </div>

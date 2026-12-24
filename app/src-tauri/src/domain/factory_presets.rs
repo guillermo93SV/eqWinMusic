@@ -58,6 +58,7 @@ pub fn default_expert_state() -> DspStateDto {
 pub fn curated_factory_presets() -> Vec<PresetDto> {
     vec![
         make_factory_preset("factory-flat", "Flat", 0.0, [0.0; 10]),
+        make_clean_bass_punch_preset(),
         make_factory_preset(
             "factory-bass-boost",
             "Bass Boost",
@@ -89,6 +90,24 @@ pub fn curated_factory_presets() -> Vec<PresetDto> {
             [-3.5, -2.5, -1.0, 0.5, 1.5, 2.0, 1.5, 0.5, -1.0, -2.0],
         ),
     ]
+}
+
+fn make_clean_bass_punch_preset() -> PresetDto {
+    PresetDto {
+        id: "factory-clean-bass-punch".to_string(),
+        name: "Clean Bass Punch".to_string(),
+        category: PresetCategory::Factory,
+        mode: EqMode::Expert,
+        preamp_db: -2.0,
+        bands: vec![
+            make_band("cbp-subsonic", 24.0, 0.0, 0.71, FilterType::HighPass),
+            make_band("cbp-sub-shelf", 55.0, 7.5, 0.75, FilterType::LowShelf),
+            make_band("cbp-punch", 115.0, 3.0, 1.20, FilterType::Peaking),
+            make_band("cbp-mud-cut", 260.0, -1.8, 1.40, FilterType::Peaking),
+            make_band("cbp-clarity", 3_500.0, 1.2, 1.00, FilterType::Peaking),
+        ],
+        device_id: None,
+    }
 }
 
 fn build_ten_bands(gains: [f32; 10]) -> Vec<EqBandDto> {
