@@ -42,6 +42,7 @@ Motor DSP Nativo (Windows GFX APO en C++20)
 Para el diseño técnico completo, consulta la documentación en `docs/`:
 
 - [Arquitectura del sistema](docs/ARCHITECTURE.md)
+- [Estándares de Ingeniería y POO](docs/ENGINEERING_STANDARDS.md)
 - [Diseño del motor DSP](docs/DSP_DESIGN.md)
 - [Hoja de ruta (Roadmap)](docs/ROADMAP.md)
 - [Guía de desarrollo y entorno](docs/DEVELOPMENT.md)
@@ -52,13 +53,14 @@ Para el diseño técnico completo, consulta la documentación en `docs/`:
 
 ```text
 eqWinMusic/
-├── docs/                  # Documentación técnica y roadmap
+├── docs/                  # Documentación técnica, estándares POO y roadmap
 ├── native/
-│   ├── eqwin-ipc/         # Contrato y estructuras de memoria compartida (C++ / Rust)
-│   └── eqwin-apo/         # Windows Audio Processing Object (GFX APO en C++20 + CMake)
+│   ├── eqwin-dsp/         # Clases DSP puras y reutilizables en C++20 (sin dependencias OS)
+│   ├── eqwin-ipc/         # Contrato y clases de memoria compartida lock-free (C++ / Rust)
+│   └── eqwin-apo/         # Adaptador COM Windows GFX APO en C++20 + CMake
 ├── app/                   # Aplicación de escritorio Tauri 2
-│   ├── src-tauri/         # Backend Rust (WASAPI, Tray, IPC, Presets, AutoEQ)
-│   └── src/               # Frontend React + TypeScript + Canvas EQ/Spectrum
+│   ├── src-tauri/         # Backend Rust modular (WASAPI, Tray, IPC, Presets, AutoEQ)
+│   └── src/               # Frontend React + TypeScript (modelos/servicios POO + UI)
 ├── assets/                # Íconos, recursos visuales y perfiles base
 ├── LICENSE
 └── README.md

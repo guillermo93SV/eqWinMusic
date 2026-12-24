@@ -6,7 +6,9 @@ Este documento describe la arquitectura técnica de **eqWinMusic**, un procesado
 
 ## 1. Visión general
 
-El sistema se divide en cuatro componentes desacoplados con responsabilidades estrictas para garantizar **estabilidad del audio en tiempo real**, **bajo consumo de memoria** y **una interfaz fluida**:
+El sistema sigue estrictamente los principios de **Programación Orientada a Objetos (SOLID)** detallados en [ENGINEERING_STANDARDS.md](ENGINEERING_STANDARDS.md): clases pequeñas, con responsabilidad única, desacopladas mediante interfaces y compuestas para máxima reutilización.
+
+Se divide en cinco módulos desacoplados para garantizar **estabilidad del audio en tiempo real**, **bajo consumo de memoria** y **una interfaz fluida**:
 
 ```mermaid
 flowchart TD
