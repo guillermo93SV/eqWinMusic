@@ -4,43 +4,38 @@ Plan de desarrollo por fases para llevar **eqWinMusic** desde la arquitectura in
 
 ---
 
-## Fase 0 — Fundación y Documentación (Actual)
+## Fase 0 — Fundación y Documentación (Completada)
 - [x] Definición de arquitectura nativa (GFX APO C++20 + Tauri 2 / Rust + React/TS).
-- [x] Creación del repositorio en GitHub y documentación base (`ARCHITECTURE.md`, `DSP_DESIGN.md`, `ROADMAP.md`, `DEVELOPMENT.md`).
-- [ ] Inicializar estructura de monorepo (`native/eqwin-ipc`, `native/eqwin-apo`, `app/`).
+- [x] Creación del repositorio en GitHub y documentación base (`ARCHITECTURE.md`, `ENGINEERING_STANDARDS.md`, `DSP_DESIGN.md`, `ROADMAP.md`, `DEVELOPMENT.md`).
+- [x] Inicializar estructura de monorepo (`native/eqwin-dsp`, `native/eqwin-ipc`, `app/`).
 - [ ] Configurar CI básico en GitHub Actions (compilación C++ MSVC + Rust + Frontend + tests unitarios DSP).
 
 ---
 
-## Fase 1 — PoC del Shell Nativo y Core Audio (Windows)
-- [ ] Crear app base **Tauri 2 (Rust + React/TypeScript)** residente en el System Tray con ventana tipo *popover*.
-- [ ] Implementar en Rust (`windows-rs`):
-  - Enumeración y selección de dispositivos de salida (`IMMDeviceEnumerator`).
-  - Detección en vivo de cambios de dispositivo (`IMMNotificationClient`).
-  - Control de volumen maestro y detección de apps con audio (`IAudioSessionManager2`).
-- [ ] **Entregable:** App funcional en bandeja del sistema capaz de listar dispositivos y controlar volumen/mute/VU por aplicación.
+## Fase 1 — PoC del Shell Nativo y Core Audio (Windows) (En progreso)
+- [x] Crear app base **Tauri 2 (Rust + React/TypeScript)** residente en el System Tray con ventana tipo *popover*.
+- [x] Implementar en Rust (`windows-rs`) con arquitectura modular POO (traits + DI):
+  - Enumeración de dispositivos de salida (`WasapiDeviceProvider` / `IMMDeviceEnumerator`).
+  - Control de volumen/mute/VU por aplicación (`WasapiSessionMixer` / `IAudioSessionManager2`).
+  - Repositorio de presets (`JsonPresetRepository`) y fachada `EqController`.
+- [ ] Agregar escucha reactiva en tiempo real de cambios de dispositivo (`IMMNotificationClient`) y compilar/ejecutar tests Rust tras instalar `rustup`.
 
 ---
 
-## Fase 2 — Motor DSP Nativo + Windows GFX APO
-- [ ] Implementar `native/eqwin-ipc` (estructuras C++/Rust compartidas, seqlock y ring buffer SPSC).
-- [ ] Implementar librería DSP pura en C++20 con suite de tests unitarios (Biquad TDF-II, Preamp, Balance L/R, Soft-Clipper, suavizado anti-clics).
-- [ ] Implementar el COM DLL **Windows GFX APO** (`native/eqwin-apo`) con modo *passthrough* seguro.
+## Fase 2 — Motor DSP Nativo + Windows GFX APO (En progreso)
+- [x] Implementar `native/eqwin-ipc` (contrato binario C++/Rust, `SharedMemoryRegion`, `SeqlockParameterChannel` y `SpscTelemetryRingBuffer`).
+- [x] Implementar librería DSP pura en C++20 (`native/eqwin-dsp`) compilada con MSVC (`/W4`, 0 errores, 0 warnings) + suite de tests unitarios (`IAudioProcessor`, `BiquadCoefficients`, `BiquadFilter`, `ParametricEqBand`, `EqualizerRack`, `GainStage`, `StereoBalanceStage`, `SoftClipLimiter`, `AudioProcessorChain`, `DspEngine`).
+- [ ] Implementar el COM DLL **Windows GFX APO** (`native/eqwin-apo`) conectando `EqWinApoComObject` con `DspEngine` y `SeqlockParameterChannel`.
 - [ ] Crear utilidad CLI/elevada para instalar, respaldar (`FxProperties`) y desinstalar el APO en un dispositivo de prueba.
-- [ ] **Entregable:** Audio del sistema procesado en tiempo real por nuestro APO nativo controlado desde la app Tauri.
 
 ---
 
-## Fase 3 — Experiencia eqMac completa (MVP v0.1)
-- [ ] **Modos de EQ en UI:**
-  - Básico (Bass / Mids / Treble).
-  - Avanzado (10 bandas ISO).
-  - Experto (Paramétrico con curva interactiva en Canvas + modo L/R independiente).
-- [ ] **Volume Booster (>100 %)** con limitador anti-clipping y medidores de recorte.
-- [ ] **Analizador de espectro FFT en tiempo real** a 60 fps.
-- [ ] **Integración de AutoEQ:** importador y buscador local de perfiles de auriculares.
-- [ ] **Presets y Super Presets:** guardado, importación/exportación y cambio automático por dispositivo de salida.
-- [ ] **Entregable:** Primera versión usable a diario (`v0.1.0`).
+## Fase 3 — Experiencia eqMac completa (MVP v0.1) (Avance adelantado en Frontend)
+- [x] **Modos de EQ en UI** (Básico 3 bandas, Avanzado 10 bandas ISO, Experto Paramétrico con curva interactiva en Canvas + máscara L/R).
+- [x] **Volume Booster (0–200 %)** con balance L/R e indicador de limitador anti-clipping.
+- [x] **App Volume Mixer** en UI con medidores VU y control por aplicación.
+- [x] **Catálogo inicial de AutoEQ** con buscador difuso y **Presets / Super Presets** vinculados a dispositivo.
+- [ ] Conectar **Analizador de espectro FFT en tiempo real** al ring buffer de telemetría del APO (actualmente con simulador visual para modo preview).
 
 ---
 

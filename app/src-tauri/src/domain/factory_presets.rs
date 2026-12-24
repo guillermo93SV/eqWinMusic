@@ -1,0 +1,139 @@
+use crate::domain::models::{
+    ChannelMask, DspStateDto, EqBandDto, EqMode, FilterType, PresetCategory, PresetDto,
+    DEFAULT_LIMITER_CEILING_DB,
+};
+
+/// ISO 10-band graphic EQ center frequencies in Hz.
+pub const ISO_10_BAND_FREQUENCIES: [f32; 10] = [
+    32.0, 64.0, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 16_000.0,
+];
+
+/// Builds a default 3-band Basic mode DSP state (Bass / Mids / Treble).
+pub fn default_basic_state() -> DspStateDto {
+    DspStateDto {
+        bypass: false,
+        preamp_db: 0.0,
+        balance: 0.0,
+        limiter_enabled: true,
+        limiter_ceiling_db: DEFAULT_LIMITER_CEILING_DB,
+        mode: EqMode::Basic,
+        active_preset_id: Some("factory-flat".to_string()),
+        bands: vec![
+            make_band("basic-bass", 100.0, 0.0, 0.71, FilterType::LowShelf),
+            make_band("basic-mids", 1_000.0, 0.0, 1.0, FilterType::Peaking),
+            make_band("basic-treble", 8_000.0, 0.0, 0.71, FilterType::HighShelf),
+        ],
+    }
+}
+
+/// Builds a flat 10-band ISO Advanced mode DSP state.
+pub fn default_advanced_state() -> DspStateDto {
+    DspStateDto {
+        bypass: false,
+        preamp_db: 0.0,
+        balance: 0.0,
+        limiter_enabled: true,
+        limiter_ceiling_db: DEFAULT_LIMITER_CEILING_DB,
+        mode: EqMode::Advanced,
+        active_preset_id: Some("factory-flat".to_string()),
+        bands: build_ten_bands([0.0; 10]),
+    }
+}
+
+/// Builds a default Expert parametric DSP state seeded with 10 ISO bands.
+pub fn default_expert_state() -> DspStateDto {
+    DspStateDto {
+        bypass: false,
+        preamp_db: 0.0,
+        balance: 0.0,
+        limiter_enabled: true,
+        limiter_ceiling_db: DEFAULT_LIMITER_CEILING_DB,
+        mode: EqMode::Expert,
+        active_preset_id: None,
+        bands: build_ten_bands([0.0; 10]),
+    }
+}
+
+/// Returns the immutable curated set of built-in factory presets.
+pub fn curated_factory_presets() -> Vec<PresetDto> {
+    vec![
+        make_factory_preset("factory-flat", "Flat", 0.0, [0.0; 10]),
+        make_factory_preset(
+            "factory-bass-boost",
+            "Bass Boost",
+            -3.0,
+            [5.0, 4.5, 3.0, 1.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0],
+        ),
+        make_factory_preset(
+            "factory-vocal-clarity",
+            "Vocal Clarity",
+            -1.5,
+            [-2.0, -1.5, -1.0, 0.5, 2.0, 3.0, 3.5, 2.0, 0.5, -0.5],
+        ),
+        make_factory_preset(
+            "factory-acoustic",
+            "Acoustic",
+            -1.5,
+            [1.5, 1.0, 0.5, 0.0, 1.0, 1.5, 2.0, 2.5, 2.0, 1.5],
+        ),
+        make_factory_preset(
+            "factory-electronic",
+            "Electronic",
+            -2.5,
+            [4.0, 3.5, 1.5, -0.5, -1.0, 0.5, 1.5, 2.5, 3.5, 3.0],
+        ),
+        make_factory_preset(
+            "factory-late-night",
+            "Late Night",
+            -1.0,
+            [-3.5, -2.5, -1.0, 0.5, 1.5, 2.0, 1.5, 0.5, -1.0, -2.0],
+        ),
+    ]
+}
+
+fn build_ten_bands(gains: [f32; 10]) -> Vec<EqBandDto> {
+    ISO_10_BAND_FREQUENCIES
+        .iter()
+        .zip(gains.iter())
+        .enumerate()
+        .map(|(index, (&freq, &gain))| {
+            make_band(
+                &format!("band-{}", index + 1),
+                freq,
+                gain,
+                1.41,
+                FilterType::Peaking,
+            )
+        })
+        .collect()
+}
+
+fn make_factory_preset(id: &str, name: &str, preamp_db: f32, gains: [f32; 10]) -> PresetDto {
+    PresetDto {
+        id: id.to_string(),
+        name: name.to_string(),
+        category: PresetCategory::Factory,
+        mode: EqMode::Advanced,
+        preamp_db,
+        bands: build_ten_bands(gains),
+        device_id: None,
+    }
+}
+
+fn make_band(
+    id: &str,
+    frequency_hz: f32,
+    gain_db: f32,
+    q_factor: f32,
+    filter_type: FilterType,
+) -> EqBandDto {
+    EqBandDto {
+        id: id.to_string(),
+        filter_type,
+        frequency_hz,
+        gain_db,
+        q_factor,
+        channel_mask: ChannelMask::Both,
+        enabled: true,
+    }
+}

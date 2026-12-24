@@ -1,0 +1,76 @@
+import type { CSSProperties } from 'react';
+import { RotateCcw } from 'lucide-react';
+import { AudioMath } from '../core/models/AudioMath';
+import type { EqBandDto } from '../core/models/AudioTypes';
+import { MiniCurvePreview } from './MiniCurvePreview';
+
+export interface GraphicEqViewProps {
+  readonly bands: readonly EqBandDto[];
+  readonly bypass: boolean;
+  readonly onChangeBandGain: (bandId: string, gainDb: number) => void;
+  readonly onResetAll: () => void;
+}
+
+export function GraphicEqView({
+  bands,
+  bypass,
+  onChangeBandGain,
+  onResetAll,
+}: GraphicEqViewProps) {
+  return (
+    <section className="hw-card bypass-dim" aria-label="10-Band ISO Graphic Equalizer">
+      <div className="section-toolbar">
+        <span className="section-title">10-Band ISO Graphic EQ</span>
+        <button type="button" className="mini-badge-btn" onClick={onResetAll}>
+          <RotateCcw size={11} aria-hidden="true" />
+          <span>Flatten</span>
+        </button>
+      </div>
+
+      <MiniCurvePreview bands={bands} bypass={bypass} />
+
+      <div className="graphic-faders">
+        {bands.map((band) => {
+          const clamped = AudioMath.clamp(band.gainDb, -12, 12);
+          const progress = `${((clamped + 12) / 24) * 100}%`;
+          const dbClass =
+            band.gainDb > 0.1
+              ? 'iso-db iso-db--boost'
+              : band.gainDb < -0.1
+                ? 'iso-db iso-db--cut'
+                : 'iso-db';
+
+          return (
+            <div key={band.id} className="iso-col">
+              <span className={`${dbClass} mono`}>
+                {band.gainDb > 0 ? `+${band.gainDb.toFixed(1)}` : band.gainDb.toFixed(1)}
+              </span>
+
+              <div className="iso-fader-shell">
+                <div className="vertical-fader-zero" aria-hidden="true" />
+                <input
+                  type="range"
+                  min={-12}
+                  max={12}
+                  step={0.5}
+                  value={clamped}
+                  aria-label={`${AudioMath.formatFrequency(band.frequencyHz)} band gain`}
+                  aria-valuetext={AudioMath.formatDb(band.gainDb)}
+                  className="eq-range iso-fader-input"
+                  style={{ '--slider-progress': progress } as CSSProperties}
+                  onChange={(e) => onChangeBandGain(band.id, Number(e.target.value))}
+                  onDoubleClick={() => onChangeBandGain(band.id, 0)}
+                  title={`${AudioMath.formatFrequency(band.frequencyHz)} · Double-click to reset`}
+                />
+              </div>
+
+              <span className="iso-freq mono">
+                {AudioMath.formatFrequencyShort(band.frequencyHz)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

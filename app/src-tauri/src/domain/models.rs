@@ -1,0 +1,440 @@
+use serde::{Deserialize, Serialize};
+
+use crate::domain::error::{EqWinError, EqWinResult};
+
+pub const MIN_FREQ_HZ: f32 = 20.0;
+pub const MAX_FREQ_HZ: f32 = 20_000.0;
+pub const MIN_GAIN_DB: f32 = -24.0;
+pub const MAX_GAIN_DB: f32 = 24.0;
+pub const MIN_Q: f32 = 0.1;
+pub const MAX_Q: f32 = 20.0;
+pub const MIN_PREAMP_DB: f32 = -24.0;
+pub const MAX_PREAMP_DB: f32 = 24.0;
+pub const MIN_BALANCE: f32 = -1.0;
+pub const MAX_BALANCE: f32 = 1.0;
+pub const MIN_LIMITER_CEILING_DB: f32 = -12.0;
+pub const MAX_LIMITER_CEILING_DB: f32 = 0.0;
+pub const DEFAULT_LIMITER_CEILING_DB: f32 = -0.1;
+pub const MAX_EQ_BANDS: usize = 32;
+
+/// Heuristic category for a Windows audio output endpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceType {
+    Speakers,
+    Headphones,
+    Bluetooth,
+    Usb,
+    Hdmi,
+    Unknown,
+}
+
+impl DeviceType {
+    /// Classifies an endpoint from its Windows friendly name.
+    pub fn classify_from_name(name: &str) -> Self {
+        let lower = name.to_ascii_lowercase();
+        if lower.contains("bluetooth")
+            || lower.contains("airpods")
+            || lower.contains("buds")
+            || lower.contains("hands-free")
+            || lower.contains("wh-1000")
+        {
+            Self::Bluetooth
+        } else if lower.contains("headphone")
+            || lower.contains("headset")
+            || lower.contains("earphone")
+            || lower.contains("auricular")
+        {
+            Self::Headphones
+        } else if lower.contains("hdmi") || lower.contains("displayport") || lower.contains("nvidia")
+        {
+            Self::Hdmi
+        } else if lower.contains("usb") || lower.contains("dac") || lower.contains("focusrite") {
+            Self::Usb
+        } else if lower.contains("speaker")
+            || lower.contains("altavoz")
+            || lower.contains("realtek")
+            || lower.contains("line out")
+        {
+            Self::Speakers
+        } else {
+            Self::Unknown
+        }
+    }
+}
+
+/// Output endpoint representation returned to the frontend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDeviceDto {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+    pub device_type: DeviceType,
+}
+
+/// Per-application WASAPI session snapshot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSessionDto {
+    pub id: String,
+    pub pid: u32,
+    pub name: String,
+    pub process_name: String,
+    pub volume: f32,
+    pub muted: bool,
+    pub peak_level: f32,
+    pub is_active: bool,
+    pub is_system_sounds: bool,
+}
+
+/// Supported IIR biquad filter topologies matching `native/eqwin-ipc`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FilterType {
+    Peaking,
+    LowShelf,
+    HighShelf,
+    LowPass,
+    HighPass,
+    Notch,
+    BandPass,
+    AllPass,
+}
+
+impl FilterType {
+    /// Stable wire discriminant matching `eqwin::ipc::FilterType`.
+    pub const fn to_ipc_code(self) -> u32 {
+        match self {
+            Self::Peaking => 0,
+            Self::LowShelf => 1,
+            Self::HighShelf => 2,
+            Self::LowPass => 3,
+            Self::HighPass => 4,
+            Self::Notch => 5,
+            Self::BandPass => 6,
+            Self::AllPass => 7,
+        }
+    }
+}
+
+/// Target channel bitmask matching `eqwin::ipc::ChannelMask` and frontend `ChannelMask`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChannelMask {
+    #[serde(alias = "stereo")]
+    Both,
+    Left,
+    Right,
+}
+
+impl ChannelMask {
+    /// Stable bitmask matching `eqwin::ipc::ChannelMask` (Left=1, Right=2, Both=3).
+    pub const fn to_ipc_bits(self) -> u32 {
+        match self {
+            Self::Left => 1,
+            Self::Right => 2,
+            Self::Both => 3,
+        }
+    }
+}
+
+/// Equalizer UI complexity mode mapped onto the same biquad engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EqMode {
+    Basic,
+    Advanced,
+    Expert,
+}
+
+/// Single equalizer band parameters matching frontend `EqBandDto`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EqBandDto {
+    pub id: String,
+    #[serde(alias = "type")]
+    pub filter_type: FilterType,
+    #[serde(alias = "frequency")]
+    pub frequency_hz: f32,
+    #[serde(alias = "gain")]
+    pub gain_db: f32,
+    #[serde(alias = "q")]
+    pub q_factor: f32,
+    #[serde(alias = "channel")]
+    pub channel_mask: ChannelMask,
+    pub enabled: bool,
+}
+
+impl EqBandDto {
+    /// Validates that all numerical parameters are finite and in range.
+    pub fn validate(&self) -> EqWinResult<()> {
+        if !self.frequency_hz.is_finite()
+            || !(MIN_FREQ_HZ..=MAX_FREQ_HZ).contains(&self.frequency_hz)
+        {
+            return Err(EqWinError::Validation(format!(
+                "Band '{}' frequency {} Hz out of range [{}, {}]",
+                self.id, self.frequency_hz, MIN_FREQ_HZ, MAX_FREQ_HZ
+            )));
+        }
+        if !self.gain_db.is_finite() || !(MIN_GAIN_DB..=MAX_GAIN_DB).contains(&self.gain_db) {
+            return Err(EqWinError::Validation(format!(
+                "Band '{}' gain {} dB out of range [{}, {}]",
+                self.id, self.gain_db, MIN_GAIN_DB, MAX_GAIN_DB
+            )));
+        }
+        if !self.q_factor.is_finite() || !(MIN_Q..=MAX_Q).contains(&self.q_factor) {
+            return Err(EqWinError::Validation(format!(
+                "Band '{}' Q {} out of range [{}, {}]",
+                self.id, self.q_factor, MIN_Q, MAX_Q
+            )));
+        }
+        Ok(())
+    }
+
+    /// Returns a safe copy with NaN/Inf replaced and values clamped to DSP bounds.
+    pub fn sanitized(&self) -> Self {
+        Self {
+            id: self.id.clone(),
+            filter_type: self.filter_type,
+            frequency_hz: sanitize_clamped(self.frequency_hz, 1_000.0, MIN_FREQ_HZ, MAX_FREQ_HZ),
+            gain_db: sanitize_clamped(self.gain_db, 0.0, MIN_GAIN_DB, MAX_GAIN_DB),
+            q_factor: sanitize_clamped(self.q_factor, 1.41, MIN_Q, MAX_Q),
+            channel_mask: self.channel_mask,
+            enabled: self.enabled,
+        }
+    }
+}
+
+fn default_limiter_ceiling_db() -> f32 {
+    DEFAULT_LIMITER_CEILING_DB
+}
+
+/// Complete real-time DSP state matching frontend `DspStateDto`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DspStateDto {
+    pub bypass: bool,
+    pub preamp_db: f32,
+    pub balance: f32,
+    pub limiter_enabled: bool,
+    #[serde(default = "default_limiter_ceiling_db")]
+    pub limiter_ceiling_db: f32,
+    pub mode: EqMode,
+    pub active_preset_id: Option<String>,
+    pub bands: Vec<EqBandDto>,
+}
+
+impl Default for DspStateDto {
+    fn default() -> Self {
+        crate::domain::factory_presets::default_advanced_state()
+    }
+}
+
+impl DspStateDto {
+    /// Validates every scalar control and equalizer band.
+    pub fn validate(&self) -> EqWinResult<()> {
+        if self.bands.len() > MAX_EQ_BANDS {
+            return Err(EqWinError::Validation(format!(
+                "Too many EQ bands: {} (max {})",
+                self.bands.len(),
+                MAX_EQ_BANDS
+            )));
+        }
+        if !self.preamp_db.is_finite() || !(MIN_PREAMP_DB..=MAX_PREAMP_DB).contains(&self.preamp_db)
+        {
+            return Err(EqWinError::Validation(format!(
+                "Preamp {} dB out of range",
+                self.preamp_db
+            )));
+        }
+        if !self.balance.is_finite() || !(MIN_BALANCE..=MAX_BALANCE).contains(&self.balance) {
+            return Err(EqWinError::Validation(format!(
+                "Balance {} out of range",
+                self.balance
+            )));
+        }
+        if !self.limiter_ceiling_db.is_finite()
+            || !(MIN_LIMITER_CEILING_DB..=MAX_LIMITER_CEILING_DB).contains(&self.limiter_ceiling_db)
+        {
+            return Err(EqWinError::Validation(format!(
+                "Limiter ceiling {} dB out of range",
+                self.limiter_ceiling_db
+            )));
+        }
+        for band in &self.bands {
+            band.validate()?;
+        }
+        Ok(())
+    }
+
+    /// Returns a clamped, NaN-free state safe to publish to real-time DSP.
+    pub fn sanitized(&self) -> Self {
+        Self {
+            bypass: self.bypass,
+            preamp_db: sanitize_clamped(self.preamp_db, 0.0, MIN_PREAMP_DB, MAX_PREAMP_DB),
+            balance: sanitize_clamped(self.balance, 0.0, MIN_BALANCE, MAX_BALANCE),
+            limiter_enabled: self.limiter_enabled,
+            limiter_ceiling_db: sanitize_clamped(
+                self.limiter_ceiling_db,
+                DEFAULT_LIMITER_CEILING_DB,
+                MIN_LIMITER_CEILING_DB,
+                MAX_LIMITER_CEILING_DB,
+            ),
+            mode: self.mode,
+            active_preset_id: self.active_preset_id.clone(),
+            bands: self
+                .bands
+                .iter()
+                .take(MAX_EQ_BANDS)
+                .map(EqBandDto::sanitized)
+                .collect(),
+        }
+    }
+}
+
+/// Origin category for an equalizer preset matching frontend `PresetCategory`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PresetCategory {
+    Factory,
+    User,
+    #[serde(rename = "autoeq")]
+    AutoEq,
+}
+
+/// Named equalizer preset matching frontend `PresetDto`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetDto {
+    pub id: String,
+    pub name: String,
+    pub category: PresetCategory,
+    pub mode: EqMode,
+    pub preamp_db: f32,
+    pub bands: Vec<EqBandDto>,
+    #[serde(default)]
+    pub device_id: Option<String>,
+}
+
+impl PresetDto {
+    /// Returns true when the preset belongs to the immutable factory bank.
+    pub const fn is_factory(&self) -> bool {
+        matches!(self.category, PresetCategory::Factory)
+    }
+
+    pub fn validate(&self) -> EqWinResult<()> {
+        if self.name.trim().is_empty() {
+            return Err(EqWinError::Validation(
+                "Preset name must not be empty".to_string(),
+            ));
+        }
+        if !self.preamp_db.is_finite() || !(MIN_PREAMP_DB..=MAX_PREAMP_DB).contains(&self.preamp_db)
+        {
+            return Err(EqWinError::Validation(format!(
+                "Preset '{}' preamp {} dB out of range",
+                self.name, self.preamp_db
+            )));
+        }
+        if self.bands.len() > MAX_EQ_BANDS {
+            return Err(EqWinError::Validation(format!(
+                "Preset '{}' has {} bands (max {})",
+                self.name,
+                self.bands.len(),
+                MAX_EQ_BANDS
+            )));
+        }
+        for band in &self.bands {
+            band.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Replaces non-finite floats with `fallback` and clamps to `[min, max]`.
+pub fn sanitize_clamped(value: f32, fallback: f32, min: f32, max: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(min, max)
+    } else {
+        fallback.clamp(min, max)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_common_windows_device_names() {
+        assert_eq!(
+            DeviceType::classify_from_name("Sony WH-1000XM5 Hands-Free AG Audio"),
+            DeviceType::Bluetooth
+        );
+        assert_eq!(
+            DeviceType::classify_from_name("Headphones (Sennheiser HD 600)"),
+            DeviceType::Headphones
+        );
+        assert_eq!(
+            DeviceType::classify_from_name("NVIDIA High Definition Audio (HDMI)"),
+            DeviceType::Hdmi
+        );
+        assert_eq!(
+            DeviceType::classify_from_name("Focusrite USB Audio DAC"),
+            DeviceType::Usb
+        );
+        assert_eq!(
+            DeviceType::classify_from_name("Speakers (Realtek(R) Audio)"),
+            DeviceType::Speakers
+        );
+        assert_eq!(
+            DeviceType::classify_from_name("Virtual Cable Input"),
+            DeviceType::Unknown
+        );
+    }
+
+    #[test]
+    fn deserializes_exact_frontend_camel_case_json_contract() {
+        let json = r#"{
+            "bypass": false,
+            "preampDb": -2.5,
+            "balance": 0.1,
+            "limiterEnabled": true,
+            "mode": "expert",
+            "activePresetId": "factory-flat",
+            "bands": [
+                {
+                    "id": "b1",
+                    "filterType": "lowShelf",
+                    "frequencyHz": 80.0,
+                    "gainDb": 4.0,
+                    "qFactor": 0.71,
+                    "channelMask": "both",
+                    "enabled": true
+                }
+            ]
+        }"#;
+
+        let state: DspStateDto = serde_json::from_str(json).expect("frontend JSON must parse");
+        assert!(!state.bypass);
+        assert_eq!(state.preamp_db, -2.5);
+        assert_eq!(state.limiter_ceiling_db, DEFAULT_LIMITER_CEILING_DB);
+        assert_eq!(state.mode, EqMode::Expert);
+        assert_eq!(state.bands[0].filter_type, FilterType::LowShelf);
+        assert_eq!(state.bands[0].q_factor, 0.71);
+        assert_eq!(state.bands[0].channel_mask, ChannelMask::Both);
+    }
+
+    #[test]
+    fn rejects_invalid_band_parameters() {
+        let bad_band = EqBandDto {
+            id: "bad".into(),
+            filter_type: FilterType::Peaking,
+            frequency_hz: 5.0,
+            gain_db: 0.0,
+            q_factor: 1.0,
+            channel_mask: ChannelMask::Both,
+            enabled: true,
+        };
+        assert!(bad_band.validate().is_err());
+    }
+}

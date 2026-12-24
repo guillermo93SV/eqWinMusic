@@ -1,0 +1,190 @@
+:root {
+  color-scheme: dark;
+
+  /* Hardware obsidian dark palette */
+  --bg-backdrop: #0b0e13;
+  --bg-popover: #131720;
+  --bg-panel: #191e2a;
+  --bg-panel-elevated: #212838;
+  --bg-input: #10141c;
+
+  /* Borders & subtle hardware highlights */
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  /* Typography */
+  --text-primary: #eef2f8;
+  --text-secondary: #98a6bd;
+  --text-muted: #68768e;
+  --font-sans: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Semantic studio accents */
+  --accent: #2ee6c5;
+  --accent-dim: rgba(46, 230, 197, 0.16);
+  --accent-border: rgba(46, 230, 197, 0.45);
+  --accent-blue: #38bdf8;
+  --boost-amber: #f59e0b;
+  --boost-amber-dim: rgba(245, 158, 11, 0.16);
+  --danger: #f43f5e;
+  --danger-dim: rgba(244, 63, 94, 0.16);
+
+  /* Scrollbars */
+  --scrollbar-thumb: #3c465c;
+  --scrollbar-track: #131720;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+
+  accent-color: var(--accent);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg-backdrop);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12px;
+}
+
+@media (max-width: 540px) {
+  #root {
+    padding: 0;
+  }
+}
+
+/* Standard scrollbars with WebKit fallback */
+.scroll-area {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .scroll-area {
+    scrollbar-width: auto;
+  }
+
+  .scroll-area::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  .scroll-area::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+
+  .scroll-area::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* Native Horizontal Range Slider (separate WebKit & Firefox rules per Modern Web Guidance) */
+.eq-range {
+  --slider-track-size: 5px;
+  --slider-thumb-size: 14px;
+  --slider-track-color: #2c3447;
+  --slider-fill-color: var(--accent);
+  --slider-thumb-color: #f8fafc;
+  --slider-progress: 50%;
+
+  appearance: none;
+  inline-size: 100%;
+  block-size: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.eq-range--boost {
+  --slider-fill-color: var(--boost-amber);
+}
+
+.eq-range--muted {
+  --slider-fill-color: #52607a;
+}
+
+.eq-range::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--slider-fill-color) var(--slider-progress),
+    var(--slider-track-color) var(--slider-progress)
+  );
+}
+
+.eq-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+  border-radius: 50%;
+  border: 2px solid var(--slider-fill-color);
+  background: var(--slider-thumb-color);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  transition: transform 120ms ease;
+}
+
+.eq-range:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.eq-range::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border-radius: 999px;
+  border: 0;
+  background: var(--slider-track-color);
+}
+
+.eq-range::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: 999px;
+  background: var(--slider-fill-color);
+}
+
+.eq-range::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border-radius: 50%;
+  border: 2px solid var(--slider-fill-color);
+  background: var(--slider-thumb-color);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+.eq-range:focus-visible,
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

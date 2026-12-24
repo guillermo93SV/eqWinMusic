@@ -1,0 +1,78 @@
+export type AudioDeviceType =
+  | 'headphones'
+  | 'speakers'
+  | 'bluetooth'
+  | 'hdmi'
+  | 'usb'
+  | 'unknown';
+
+export interface AudioDeviceDto {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  deviceType: AudioDeviceType;
+}
+
+export interface AppSessionDto {
+  id: string;
+  pid: number;
+  name: string;
+  volume: number;
+  muted: boolean;
+  peakLevel: number;
+}
+
+export type FilterType =
+  | 'peaking'
+  | 'lowShelf'
+  | 'highShelf'
+  | 'lowPass'
+  | 'highPass'
+  | 'notch'
+  | 'bandPass'
+  | 'allPass';
+
+export type ChannelMask = 'both' | 'left' | 'right';
+
+export type EqMode = 'basic' | 'advanced' | 'expert';
+
+export interface EqBandDto {
+  id: string;
+  filterType: FilterType;
+  frequencyHz: number;
+  gainDb: number;
+  qFactor: number;
+  channelMask: ChannelMask;
+  enabled: boolean;
+}
+
+export interface DspStateDto {
+  bypass: boolean;
+  preampDb: number;
+  balance: number;
+  limiterEnabled: boolean;
+  mode: EqMode;
+  activePresetId: string | null;
+  bands: EqBandDto[];
+}
+
+export type PresetCategory = 'factory' | 'user' | 'autoeq';
+
+export interface PresetDto {
+  id: string;
+  name: string;
+  category: PresetCategory;
+  mode: EqMode;
+  preampDb: number;
+  bands: EqBandDto[];
+  deviceId?: string | null;
+}
+
+export interface AutoEqProfileEntry {
+  id: string;
+  manufacturer: string;
+  model: string;
+  target: string;
+  preampDb: number;
+  bands: EqBandDto[];
+}
