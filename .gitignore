@@ -1,0 +1,51 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+
+# C++ / CMake / Visual Studio
+build/
+out/
+.vs/
+*.user
+*.suo
+*.sln.docstates
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
+*.exe
+*.msi
+*.log
+CMakeUserPresets.json
+
+# Rust / Cargo / Tauri
+target/
+app/src-tauri/target/
+app/src-tauri/gen/schemas/
+**/*.rs.bk
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+*.local
+.env
+.env.*
+!.env.example
+npm-debug.log*
+pnpm-debug.log*
+
+# Test artifacts & local audio dumps
+*.wav
+!assets/**/*.wav
+coverage/
