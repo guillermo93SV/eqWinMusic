@@ -56,6 +56,7 @@ export interface EngineStatusDto {
   renderDeviceName: string | null;
   sampleRateHz: number;
   limiterGainReductionDb: number;
+  epicenterGrDb?: number;
   lastError: string | null;
   idleStandby?: boolean;
 }
@@ -100,6 +101,8 @@ export interface EpicenterDto {
   sweepHz: number;
   wide: number;
   pfmSubsonicHz: number;
+  levelerEnabled?: boolean;
+  outputCeilingDb?: number;
 }
 
 export interface DspStateDto {

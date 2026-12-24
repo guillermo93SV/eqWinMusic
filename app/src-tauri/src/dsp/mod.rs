@@ -10,7 +10,7 @@ pub mod stages;
 
 pub use biquad::{BiquadCoefficients, BiquadFilter};
 pub use engine::RealtimeDspEngine;
-pub use epicenter::EpicenterBassStage;
+pub use epicenter::{EpicenterBassStage, SubBassLeveler};
 pub use equalizer_rack::{EqualizerRack, ParametricEqBand};
 pub use processor::AudioProcessor;
 pub use resampler::{CubicHermiteResampler, LinearResampler};

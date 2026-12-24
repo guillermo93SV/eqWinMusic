@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EqBandDto } from '../models/AudioTypes';
 import { CanvasPlotRenderer } from '../rendering/CanvasPlotRenderer';
+import { EpicenterOverlayPainter } from '../rendering/EpicenterOverlayPainter';
 
 function createMockCanvasContext() {
   const gradientStops: string[] = [];
@@ -109,6 +110,8 @@ describe('CanvasPlotRenderer', () => {
         sweepHz: 45,
         wide: 1.05,
         pfmSubsonicHz: 28,
+        levelerEnabled: true,
+        outputCeilingDb: -3.0,
       },
     });
 
@@ -116,5 +119,39 @@ describe('CanvasPlotRenderer', () => {
     expect(renderedLabels).toContain('EPICENTER 45Hz');
     expect(renderedLabels).toContain('PFM 28Hz');
     expect(gradientStops.some((c) => c.includes('245, 158, 11'))).toBe(true);
+  });
+
+  it('scales the Epicenter visual bell height cleanly with outputCeilingDb', () => {
+    const painter = new EpicenterOverlayPainter();
+    const freqs = [45];
+
+    const fullCeiling = painter.computeCurveDb(
+      {
+        enabled: true,
+        intensity: 80,
+        sweepHz: 45,
+        wide: 1.0,
+        pfmSubsonicHz: 20,
+        levelerEnabled: true,
+        outputCeilingDb: 0,
+      },
+      freqs,
+    )[0];
+
+    const loweredCeiling = painter.computeCurveDb(
+      {
+        enabled: true,
+        intensity: 80,
+        sweepHz: 45,
+        wide: 1.0,
+        pfmSubsonicHz: 20,
+        levelerEnabled: true,
+        outputCeilingDb: -12,
+      },
+      freqs,
+    )[0];
+
+    expect(fullCeiling).toBeGreaterThan(loweredCeiling + 3);
+    expect(loweredCeiling).toBeGreaterThan(0);
   });
 });

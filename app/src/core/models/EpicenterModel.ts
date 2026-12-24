@@ -3,7 +3,7 @@ import type { EpicenterDto } from './AudioTypes';
 
 /**
  * Pure value-object helper encapsulating Purist Epicenter Sub-Harmonic Bass
- * defaults, clamping bounds, and immutable patching.
+ * defaults, output leveler ceiling bounds, clamping, and immutable patching.
  */
 export class EpicenterModel {
   static readonly MIN_INTENSITY = 0;
@@ -14,16 +14,20 @@ export class EpicenterModel {
   static readonly MAX_WIDE = 2.0;
   static readonly MIN_PFM_HZ = 20;
   static readonly MAX_PFM_HZ = 40;
+  static readonly MIN_CEILING_DB = -12;
+  static readonly MAX_CEILING_DB = 0;
 
-  static readonly DEFAULTS: Readonly<EpicenterDto> = {
+  static readonly DEFAULTS: Readonly<Required<EpicenterDto>> = {
     enabled: false,
     intensity: 38,
     sweepHz: 42,
     wide: 1.0,
     pfmSubsonicHz: 28,
+    levelerEnabled: true,
+    outputCeilingDb: -3.0,
   };
 
-  static normalize(dto?: Partial<EpicenterDto> | null): EpicenterDto {
+  static normalize(dto?: Partial<EpicenterDto> | null): Required<EpicenterDto> {
     const src = dto ?? {};
     return {
       enabled: Boolean(src.enabled ?? EpicenterModel.DEFAULTS.enabled),
@@ -58,10 +62,19 @@ export class EpicenterModel {
         ),
         1,
       ),
+      levelerEnabled: Boolean(src.levelerEnabled ?? EpicenterModel.DEFAULTS.levelerEnabled),
+      outputCeilingDb: AudioMath.round(
+        AudioMath.clamp(
+          src.outputCeilingDb ?? EpicenterModel.DEFAULTS.outputCeilingDb,
+          EpicenterModel.MIN_CEILING_DB,
+          EpicenterModel.MAX_CEILING_DB,
+        ),
+        1,
+      ),
     };
   }
 
-  static patch(current: EpicenterDto, patch: Partial<EpicenterDto>): EpicenterDto {
+  static patch(current: EpicenterDto, patch: Partial<EpicenterDto>): Required<EpicenterDto> {
     return EpicenterModel.normalize({ ...current, ...patch });
   }
 }

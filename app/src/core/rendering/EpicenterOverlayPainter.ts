@@ -24,11 +24,16 @@ export class EpicenterOverlayPainter {
   }
 
   computeCurveDb(epicenter: EpicenterDto, frequencies: readonly number[]): number[] {
+    const ceilingFactor = AudioMath.clamp(
+      1 + (epicenter.outputCeilingDb ?? -3.0) / 16,
+      0.35,
+      1.0,
+    );
     const sweepBand: EqBandDto = {
       id: 'epicenter-visual-sweep',
       filterType: 'peaking',
       frequencyHz: epicenter.sweepHz,
-      gainDb: (epicenter.intensity / 100) * 12,
+      gainDb: (epicenter.intensity / 100) * 12 * ceilingFactor,
       qFactor: AudioMath.clamp(1.55 / Math.max(epicenter.wide, 0.25), 0.7, 2.8),
       channelMask: 'both',
       enabled: true,

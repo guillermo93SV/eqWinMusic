@@ -16,9 +16,206 @@ const ENVELOPE_SOFT_CEILING: f64 = 0.78;
 const WET_SUB_SCALE: f64 = 1.55;
 // Authentic AudioControl Para-BASS active contour (up to +9 dB at 100% intensity right on Sweep)
 const MAX_PARABASS_CONTOUR_DB: f64 = 9.0;
+const DRY_SUB_DETECTOR_LP_HZ: f64 = 70.0;
+const DRY_SUB_DUCK_THRESHOLD: f64 = 0.14;
+const DRY_SUB_DUCK_SLOPE: f64 = 5.0;
 
 // Three overlapping sub-harmonic voices cover the entire bass guitar & kick octave with ZERO dead zones
 const VOICE_RATIOS: [f64; 3] = [0.78, 1.00, 1.28];
+
+/// Dedicated OOP sub-bass output leveler exclusively for the Epicenter restoration path.
+///
+/// Tracks existing sub-bass presence (`75 Hz` 2nd-order LowPass) to smoothly duck restoration
+/// on already bass-heavy mixes and enforces a distortion-free `output_ceiling_db` ceiling
+/// (`2 ms` attack / `120 ms` release + soft `tanh` guard) without ever touching mids or highs.
+#[derive(Debug, Clone)]
+pub struct SubBassLeveler {
+    enabled: bool,
+    output_ceiling_db: f64,
+    ceiling_linear_target: f64,
+    ceiling_smoother: ParameterSmoother,
+
+    dry_sub_lp_coeffs: BiquadCoefficients,
+    dry_sub_lp1: BiquadFilter,
+    dry_sub_lp2: BiquadFilter,
+    dry_sub_env: f64,
+    dry_attack_coeff: f64,
+    dry_release_coeff: f64,
+
+    pred_env: f64,
+    leveler_attack_coeff: f64,
+    leveler_release_coeff: f64,
+    current_gr_db: f32,
+}
+
+impl Default for SubBassLeveler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SubBassLeveler {
+    pub fn new() -> Self {
+        let mut leveler = Self {
+            enabled: true,
+            output_ceiling_db: -3.0,
+            ceiling_linear_target: db_to_linear(-3.0),
+            ceiling_smoother: ParameterSmoother::new(db_to_linear(-3.0)),
+            dry_sub_lp_coeffs: BiquadCoefficients::identity(),
+            dry_sub_lp1: BiquadFilter::new(),
+            dry_sub_lp2: BiquadFilter::new(),
+            dry_sub_env: 0.0,
+            dry_attack_coeff: 0.01,
+            dry_release_coeff: 0.001,
+            pred_env: 0.0,
+            leveler_attack_coeff: 0.01,
+            leveler_release_coeff: 0.001,
+            current_gr_db: 0.0,
+        };
+        leveler.prepare(48_000.0);
+        leveler
+    }
+
+    pub fn prepare(&mut self, sample_rate: f64) {
+        let sr = sample_rate.max(8_000.0);
+        self.dry_sub_lp_coeffs = BiquadCoefficients::from_params(
+            FilterType::LowPass,
+            DRY_SUB_DETECTOR_LP_HZ,
+            0.0,
+            BUTTERWORTH_Q,
+            sr,
+        );
+        self.dry_attack_coeff = (1.0 - (-1.0 / (0.004 * sr)).exp()).clamp(1e-5, 1.0);
+        self.dry_release_coeff = (1.0 - (-1.0 / (0.090 * sr)).exp()).clamp(1e-6, 1.0);
+        self.leveler_attack_coeff = (1.0 - (-1.0 / (0.002 * sr)).exp()).clamp(1e-5, 1.0);
+        self.leveler_release_coeff = (1.0 - (-1.0 / (0.120 * sr)).exp()).clamp(1e-6, 1.0);
+        self.ceiling_smoother.configure(sr, 10.0);
+    }
+
+    pub fn configure(&mut self, enabled: bool, output_ceiling_db: f64) {
+        let clamped_db = if output_ceiling_db.is_finite() {
+            output_ceiling_db.clamp(-12.0, 0.0)
+        } else {
+            -3.0
+        };
+        self.enabled = enabled;
+        self.output_ceiling_db = clamped_db;
+        self.ceiling_linear_target = db_to_linear(clamped_db);
+        self.ceiling_smoother.set_target(self.ceiling_linear_target);
+        if !enabled {
+            self.current_gr_db = 0.0;
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.dry_sub_lp1.reset();
+        self.dry_sub_lp2.reset();
+        self.dry_sub_env = 0.0;
+        self.pred_env = 0.0;
+        self.current_gr_db = 0.0;
+        self.ceiling_smoother.snap_to(self.ceiling_linear_target);
+    }
+
+    pub fn clear_meter(&mut self) {
+        self.current_gr_db = 0.0;
+    }
+
+    pub fn ceiling_linear(&self) -> f64 {
+        self.ceiling_linear_target
+    }
+
+    pub fn current_gain_reduction_db(&self) -> f32 {
+        self.current_gr_db
+    }
+
+    /// Dynamically levels `sub_signal` based on existing dry sub-bass presence and `output_ceiling_db`.
+    /// Returns `(leveled_sub, sample_gr_db, contour_scale)` with zero heap allocations.
+    #[inline]
+    pub fn process_sample(&mut self, dry_mono: f64, sub_signal: f64) -> (f64, f32, f64) {
+        let lp1 = self
+            .dry_sub_lp1
+            .process_sample(dry_mono, &self.dry_sub_lp_coeffs);
+        let dry_sub = self.dry_sub_lp2.process_sample(lp1, &self.dry_sub_lp_coeffs);
+        let dry_rect = dry_sub.abs();
+        if dry_rect > self.dry_sub_env {
+            self.dry_sub_env += self.dry_attack_coeff * (dry_rect - self.dry_sub_env);
+        } else {
+            self.dry_sub_env += self.dry_release_coeff * (dry_rect - self.dry_sub_env);
+            if self.dry_sub_env < 1e-12 {
+                self.dry_sub_env = 0.0;
+            }
+        }
+
+        let ceiling = self.ceiling_smoother.next().clamp(0.05, 1.0);
+
+        if !self.enabled {
+            self.pred_env = 0.0;
+            return (sub_signal * ceiling, 0.0, 1.0);
+        }
+
+        // Smooth ducking when dry track already carries strong sub-bass (> 0.14)
+        let excess_dry_sub = (self.dry_sub_env - DRY_SUB_DUCK_THRESHOLD).max(0.0);
+        let duck = 1.0 / (1.0 + excess_dry_sub * DRY_SUB_DUCK_SLOPE);
+        let ducked_sub = sub_signal * duck;
+
+        // Smooth peak-envelope follower (2 ms attack / 120 ms release) on combined sub-bass level
+        let predicted_sub_level = self.dry_sub_env + ducked_sub.abs();
+        if predicted_sub_level > self.pred_env {
+            self.pred_env += self.leveler_attack_coeff * (predicted_sub_level - self.pred_env);
+        } else {
+            self.pred_env += self.leveler_release_coeff * (predicted_sub_level - self.pred_env);
+            if self.pred_env < 1e-12 {
+                self.pred_env = 0.0;
+            }
+        }
+
+        let gr = if self.pred_env > ceiling {
+            let sub_headroom = (ceiling - self.dry_sub_env).max(0.0);
+            let sub_portion = (self.pred_env - self.dry_sub_env).max(1e-6);
+            (sub_headroom / sub_portion).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+
+        let leveled = ducked_sub * gr;
+        let sub_ceiling = (ceiling - self.dry_sub_env).max(0.02);
+        let safe_sub = if leveled.abs() > sub_ceiling {
+            sub_ceiling * (leveled / sub_ceiling).tanh()
+        } else {
+            leveled
+        };
+
+        let combined_gain = (duck * gr).clamp(0.01, 1.0);
+        let gr_db = if sub_signal.abs() > 1e-6 {
+            (-20.0 * combined_gain.log10()).max(0.0) as f32
+        } else {
+            0.0
+        };
+
+        (safe_sub, gr_db, (duck * gr).clamp(0.0, 1.0))
+    }
+
+    /// Smoothly updates the block-level gain reduction meter for UI telemetry.
+    pub fn update_block_meter(&mut self, block_peak_gr_db: f32) {
+        if !self.enabled {
+            self.current_gr_db = 0.0;
+            return;
+        }
+        if block_peak_gr_db >= self.current_gr_db {
+            self.current_gr_db = block_peak_gr_db;
+        } else {
+            self.current_gr_db = self.current_gr_db * 0.85 + block_peak_gr_db * 0.15;
+            if self.current_gr_db < 0.01 {
+                self.current_gr_db = 0.0;
+            }
+        }
+    }
+}
+
+#[inline]
+fn db_to_linear(db: f64) -> f64 {
+    10.0_f64.powf(db / 20.0)
+}
 
 /// Single fast-transient octave-down sub-harmonic synthesizer voice:
 /// `2*f BandPass -> Envelope -> Hysteresis f/2 Flip-Flop -> 4th-order Pure Sine LowPass`.
@@ -146,6 +343,7 @@ pub struct EpicenterBassStage {
     pfm_out_hp1: [BiquadFilter; MAX_DSP_CHANNELS],
     pfm_out_hp2: [BiquadFilter; MAX_DSP_CHANNELS],
 
+    leveler: SubBassLeveler,
     wet_gain: ParameterSmoother,
     enable_mix: ParameterSmoother,
 }
@@ -182,11 +380,23 @@ impl EpicenterBassStage {
             pfm_hp_coeffs: BiquadCoefficients::identity(),
             pfm_out_hp1: [BiquadFilter::new(); MAX_DSP_CHANNELS],
             pfm_out_hp2: [BiquadFilter::new(); MAX_DSP_CHANNELS],
+            leveler: SubBassLeveler::new(),
             wet_gain: ParameterSmoother::new(0.0),
             enable_mix: ParameterSmoother::new(0.0),
         };
+        stage.leveler
+            .configure(defaults.leveler_enabled, defaults.output_ceiling_db as f64);
         stage.prepare(48_000.0, 2);
         stage
+    }
+
+    /// Returns the dedicated Epicenter sub-bass leveler's live gain reduction in positive dB.
+    pub fn current_gain_reduction_db(&self) -> f32 {
+        if self.enabled {
+            self.leveler.current_gain_reduction_db()
+        } else {
+            0.0
+        }
     }
 
     /// Updates Epicenter parameters safely without allocating memory.
@@ -196,11 +406,17 @@ impl EpicenterBassStage {
         let next_sweep = safe.sweep_hz as f64;
         let next_wide = safe.wide as f64;
         let next_pfm = safe.pfm_subsonic_hz as f64;
+        let prev_ceiling = self.leveler.ceiling_linear();
+
+        self.leveler
+            .configure(safe.leveler_enabled, safe.output_ceiling_db as f64);
+        let next_ceiling = self.leveler.ceiling_linear();
 
         let filter_params_changed = (self.sweep_hz - next_sweep).abs() > 1e-6
             || (self.wide - next_wide).abs() > 1e-6
             || (self.pfm_subsonic_hz - next_pfm).abs() > 1e-6
             || (self.intensity_norm - next_intensity).abs() > 1e-6
+            || (prev_ceiling - next_ceiling).abs() > 1e-6
             || self.enabled != safe.enabled;
 
         self.enabled = safe.enabled;
@@ -242,10 +458,11 @@ impl EpicenterBassStage {
             self.voices[i].configure(voice_hz, sr);
         }
 
-        // Authentic Para-BASS active resonant contour at Sweep with Q controlled by Wide
+        // Authentic Para-BASS active resonant contour at Sweep with Q controlled by Wide,
+        // scaled cleanly by the sub-bass output ceiling so lowering the leveler tames total Epicenter bass.
         let parabass_q = (1.55 / self.wide).clamp(0.70, 2.8);
         let parabass_db = if self.enabled {
-            self.intensity_norm * MAX_PARABASS_CONTOUR_DB
+            self.intensity_norm * MAX_PARABASS_CONTOUR_DB * self.leveler.ceiling_linear()
         } else {
             0.0
         };
@@ -285,11 +502,13 @@ impl EpicenterBassStage {
         }
 
         if !self.enabled && self.enable_mix.current() < 1e-6 && self.wet_gain.current() < 1e-6 {
+            self.leveler.clear_meter();
             return;
         }
 
         let ch_count = channels.min(MAX_DSP_CHANNELS);
         let det_slice = detector_source.filter(|s| s.len() >= sample_count);
+        let mut block_peak_gr_db = 0.0_f32;
 
         for frame in 0..frames {
             let base = frame * channels;
@@ -331,21 +550,31 @@ impl EpicenterBassStage {
 
             let wet_g = self.wet_gain.next();
             let mix = self.enable_mix.next();
-            let sub_injection = synthesized_sub * wet_g;
+            let raw_sub_injection = synthesized_sub * wet_g;
+            let (sub_injection, sample_gr_db, contour_scale) =
+                self.leveler.process_sample(mono, raw_sub_injection);
+            if sample_gr_db > block_peak_gr_db {
+                block_peak_gr_db = sample_gr_db;
+            }
 
             for ch in 0..ch_count {
                 let dry = sanitize_f64(interleaved[base + ch]);
                 let summed = if ch < 2 { dry + sub_injection } else { dry };
 
-                // Split 24 dB/oct PFM around Para-BASS so below-tuning rumble never gets boosted
+                // Split 24 dB/oct PFM around Para-BASS; dynamically scale Para-BASS boost delta
+                // by the sub-bass leveler so already-hot bass tracks never double-stack into clipping.
                 let hp1 = self.pfm_out_hp1[ch].process_sample(summed, &self.pfm_hp_coeffs);
-                let contoured = self.parabass_out[ch].process_sample(hp1, &self.parabass_coeffs);
+                let raw_contoured =
+                    self.parabass_out[ch].process_sample(hp1, &self.parabass_coeffs);
+                let contoured = hp1 + (raw_contoured - hp1) * contour_scale;
                 let protected = self.pfm_out_hp2[ch].process_sample(contoured, &self.pfm_hp_coeffs);
 
                 let out = dry + mix * (protected - dry);
                 interleaved[base + ch] = if out.is_finite() { out as f32 } else { 0.0 };
             }
         }
+
+        self.leveler.update_block_meter(block_peak_gr_db);
     }
 }
 
@@ -357,6 +586,7 @@ impl AudioProcessor for EpicenterBassStage {
         self.release_coeff = (1.0 - (-1.0 / (0.075 * sr)).exp()).clamp(1e-6, 1.0);
         self.wet_gain.configure(sr, 10.0);
         self.enable_mix.configure(sr, 10.0);
+        self.leveler.prepare(sr);
         self.recompute_coefficients();
     }
 
@@ -371,6 +601,7 @@ impl AudioProcessor for EpicenterBassStage {
             self.pfm_out_hp1[ch].reset();
             self.pfm_out_hp2[ch].reset();
         }
+        self.leveler.reset();
 
         let target_mix = if self.enabled { 1.0 } else { 0.0 };
         let target_wet = if self.enabled {
@@ -556,6 +787,7 @@ mod tests {
             sweep_hz: 45.0,
             wide: 1.1,
             pfm_subsonic_hz: 28.0,
+            ..EpicenterDto::default()
         });
         stage.reset();
 
@@ -592,6 +824,7 @@ mod tests {
             sweep_hz: 45.0,
             wide: 1.0,
             pfm_subsonic_hz: 28.0,
+            ..EpicenterDto::default()
         });
         disabled_stage.reset();
 
@@ -610,6 +843,7 @@ mod tests {
             sweep_hz: 45.0,
             wide: 1.0,
             pfm_subsonic_hz: 28.0,
+            ..EpicenterDto::default()
         });
         active_stage.reset();
 
@@ -649,6 +883,7 @@ mod tests {
             sweep_hz: 45.0,
             wide: 1.0,
             pfm_subsonic_hz: 28.0,
+            ..EpicenterDto::default()
         });
         stage.reset();
 
@@ -690,6 +925,7 @@ mod tests {
             sweep_hz: 45.0,
             wide: 1.05,
             pfm_subsonic_hz: 28.0,
+            ..EpicenterDto::default()
         };
         let mut eng_off = RealtimeDspEngine::new();
         eng_off.prepare(sr, 2, 1024);
@@ -769,6 +1005,7 @@ mod tests {
             sweep_hz: 45.0,
             wide: 1.0,
             pfm_subsonic_hz: 28.0,
+            ..EpicenterDto::default()
         });
         stage.reset();
 
@@ -791,6 +1028,7 @@ mod tests {
             sweep_hz: 42.0,
             wide: 1.0,
             pfm_subsonic_hz: 28.0,
+            ..EpicenterDto::default()
         });
         stage.reset();
 
@@ -819,6 +1057,7 @@ mod tests {
             sweep_hz: 42.0,
             wide: 1.0,
             pfm_subsonic_hz: 28.0,
+            ..EpicenterDto::default()
         });
         stage.reset();
 
@@ -828,5 +1067,191 @@ mod tests {
         stage.process_block(&mut buf, 512, 2);
 
         assert!(buf.iter().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn sub_bass_leveler_stays_transparent_on_bass_shy_track() {
+        let sr = 48_000.0;
+        let frames = 32_000;
+        // Bass-shy track: modest 105 Hz bass harmonic + 1 kHz vocal, zero sub-bass below 60 Hz
+        let mut input = Vec::with_capacity(frames * 2);
+        for n in 0..frames {
+            let t = n as f64 / sr;
+            let s = (0.09 * (2.0 * PI * 105.0 * t).sin() + 0.15 * (2.0 * PI * 1_000.0 * t).sin())
+                as f32;
+            input.push(s);
+            input.push(s);
+        }
+
+        let mut stage = EpicenterBassStage::new();
+        stage.prepare(sr, 2);
+        stage.configure(&EpicenterDto {
+            enabled: true,
+            intensity: 42.0,
+            sweep_hz: 52.0,
+            wide: 1.0,
+            pfm_subsonic_hz: 28.0,
+            leveler_enabled: true,
+            output_ceiling_db: -3.0,
+        });
+        stage.reset();
+
+        let mut out = input.clone();
+        for chunk in out.chunks_mut(512 * 2) {
+            let f = chunk.len() / 2;
+            stage.process_block(chunk, f, 2);
+        }
+
+        let gr_db = stage.current_gain_reduction_db();
+        let dry_sub = sub_bass_band_rms(&input, sr);
+        let wet_sub = sub_bass_band_rms(&out, sr);
+
+        assert!(
+            gr_db < 1.0,
+            "On bass-shy track, SubBassLeveler must stay transparent (GR < 1.0 dB), got {gr_db:.2} dB"
+        );
+        assert!(
+            wet_sub > dry_sub * 5.0 && wet_sub > 0.10,
+            "Bass-shy track must receive full Epicenter sub-bass restoration (dry={dry_sub:.5}, wet={wet_sub:.5})"
+        );
+    }
+
+    #[test]
+    fn sub_bass_leveler_actively_tames_hot_bass_heavy_track_without_clipping() {
+        let sr = 48_000.0;
+        let frames = 32_000;
+        // Already bass-heavy track: hot 45 Hz sub + strong 90 Hz fundamental
+        let mut input = Vec::with_capacity(frames * 2);
+        for n in 0..frames {
+            let t = n as f64 / sr;
+            let s = (0.42 * (2.0 * PI * 45.0 * t).sin() + 0.32 * (2.0 * PI * 90.0 * t).sin())
+                as f32;
+            input.push(s);
+            input.push(s);
+        }
+
+        let mut stage_leveled = EpicenterBassStage::new();
+        stage_leveled.prepare(sr, 2);
+        stage_leveled.configure(&EpicenterDto {
+            enabled: true,
+            intensity: 75.0,
+            sweep_hz: 45.0,
+            wide: 1.0,
+            pfm_subsonic_hz: 28.0,
+            leveler_enabled: true,
+            output_ceiling_db: -3.0,
+        });
+        stage_leveled.reset();
+
+        let mut out_leveled = input.clone();
+        for chunk in out_leveled.chunks_mut(512 * 2) {
+            let f = chunk.len() / 2;
+            stage_leveled.process_block(chunk, f, 2);
+        }
+
+        let gr_db = stage_leveled.current_gain_reduction_db();
+        let steady_start = (frames / 2) * 2;
+        let peak_leveled = out_leveled[steady_start..]
+            .iter()
+            .fold(0.0_f32, |acc, &s| acc.max(s.abs()));
+
+        // Compare against unleveled baseline at 0 dB ceiling
+        let mut stage_unleveled = EpicenterBassStage::new();
+        stage_unleveled.prepare(sr, 2);
+        stage_unleveled.configure(&EpicenterDto {
+            enabled: true,
+            intensity: 75.0,
+            sweep_hz: 45.0,
+            wide: 1.0,
+            pfm_subsonic_hz: 28.0,
+            leveler_enabled: false,
+            output_ceiling_db: 0.0,
+        });
+        stage_unleveled.reset();
+
+        let mut out_unleveled = input;
+        for chunk in out_unleveled.chunks_mut(512 * 2) {
+            let f = chunk.len() / 2;
+            stage_unleveled.process_block(chunk, f, 2);
+        }
+        let peak_unleveled = out_unleveled[steady_start..]
+            .iter()
+            .fold(0.0_f32, |acc, &s| acc.max(s.abs()));
+
+        assert!(
+            gr_db > 3.0,
+            "On hot bass-heavy track, SubBassLeveler must actively engage (GR > 3.0 dB), got {gr_db:.2} dB"
+        );
+        assert!(
+            peak_leveled < peak_unleveled * 0.75,
+            "Leveled sub-bass peak ({peak_leveled:.3}) must be significantly controlled vs unleveled ({peak_unleveled:.3})"
+        );
+        assert!(
+            peak_leveled < 1.0,
+            "Leveled output must stay strictly below digital clipping on hot bass track (peak={peak_leveled:.3})"
+        );
+    }
+
+    #[test]
+    fn output_ceiling_minus_9db_significantly_reduces_epicenter_sub_bass_vs_0db() {
+        let sr = 48_000.0;
+        let frames = 32_000;
+        // 90 Hz bass + 1 kHz mid vocal to verify mids stay untouched while sub-bass drops with ceiling
+        let mut input = Vec::with_capacity(frames * 2);
+        for n in 0..frames {
+            let t = n as f64 / sr;
+            let s = (0.20 * (2.0 * PI * 90.0 * t).sin() + 0.25 * (2.0 * PI * 1_000.0 * t).sin())
+                as f32;
+            input.push(s);
+            input.push(s);
+        }
+        let steady_start = (frames / 2) * 2;
+
+        let mut stage_0db = EpicenterBassStage::new();
+        stage_0db.prepare(sr, 2);
+        stage_0db.configure(&EpicenterDto {
+            enabled: true,
+            intensity: 65.0,
+            sweep_hz: 45.0,
+            wide: 1.0,
+            pfm_subsonic_hz: 28.0,
+            leveler_enabled: true,
+            output_ceiling_db: 0.0,
+        });
+        stage_0db.reset();
+        let mut out_0db = input.clone();
+        stage_0db.process_block(&mut out_0db, frames, 2);
+
+        let mut stage_m9db = EpicenterBassStage::new();
+        stage_m9db.prepare(sr, 2);
+        stage_m9db.configure(&EpicenterDto {
+            enabled: true,
+            intensity: 65.0,
+            sweep_hz: 45.0,
+            wide: 1.0,
+            pfm_subsonic_hz: 28.0,
+            leveler_enabled: true,
+            output_ceiling_db: -9.0,
+        });
+        stage_m9db.reset();
+        let mut out_m9db = input;
+        stage_m9db.process_block(&mut out_m9db, frames, 2);
+
+        let sub_0db = dft_magnitude_left(&out_0db[steady_start..], sr, 45.0);
+        let sub_m9db = dft_magnitude_left(&out_m9db[steady_start..], sr, 45.0);
+        let delta_sub_db = 20.0 * ((sub_m9db + 1e-9) / (sub_0db + 1e-9)).log10();
+
+        let mid_0db = dft_magnitude_left(&out_0db[steady_start..], sr, 1_000.0);
+        let mid_m9db = dft_magnitude_left(&out_m9db[steady_start..], sr, 1_000.0);
+        let delta_mid_db = (20.0 * ((mid_m9db + 1e-9) / (mid_0db + 1e-9)).log10()).abs();
+
+        assert!(
+            delta_sub_db < -6.0,
+            "Lowering outputCeilingDb from 0 dB to -9 dB must cut Epicenter sub-bass by > 6 dB, got {delta_sub_db:.2} dB (0dB={sub_0db:.4}, -9dB={sub_m9db:.4})"
+        );
+        assert!(
+            delta_mid_db < 0.25,
+            "Epicenter output ceiling must leave 1 kHz mids untouched (< 0.25 dB delta), got {delta_mid_db:.3} dB"
+        );
     }
 }

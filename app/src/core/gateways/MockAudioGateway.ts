@@ -145,6 +145,7 @@ export class MockAudioGateway implements IAudioGateway {
     renderDeviceName: null,
     sampleRateHz: 48000,
     limiterGainReductionDb: 0,
+    epicenterGrDb: 0,
     lastError: null,
     idleStandby: false,
   };
@@ -230,6 +231,7 @@ export class MockAudioGateway implements IAudioGateway {
     return {
       ...this.engineStatus,
       limiterGainReductionDb: this.computeMockLimiterGrDb(),
+      epicenterGrDb: this.computeMockEpicenterGrDb(),
     };
   }
 
@@ -441,6 +443,24 @@ export class MockAudioGateway implements IAudioGateway {
 
     const pulse = 0.55 + 0.45 * Math.abs(Math.sin(Date.now() / 360));
     return AudioMath.round(-Math.min(12, netHeadroomExceedDb * 0.55 * pulse), 1);
+  }
+
+  private computeMockEpicenterGrDb(): number {
+    const ep = this.dspState.epicenter;
+    if (
+      !this.engineStatus.active ||
+      this.dspState.bypass ||
+      this.masterVolume.muted ||
+      !ep?.enabled ||
+      ep.levelerEnabled === false
+    ) {
+      return 0;
+    }
+
+    const intensityFactor = AudioMath.clamp(ep.intensity / 50, 0.2, 2.0);
+    const ceilingFactor = AudioMath.clamp(1 + Math.abs(ep.outputCeilingDb ?? -3.0) / 8, 1.0, 2.5);
+    const pulse = 0.72 + 0.28 * Math.abs(Math.sin(Date.now() / 310));
+    return AudioMath.round(Math.min(12, 1.45 * intensityFactor * ceilingFactor * pulse), 1);
   }
 
   private buildMockSpectrumFrame(deltaSec: number): SpectrumFrameDto {

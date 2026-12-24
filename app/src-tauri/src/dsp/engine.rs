@@ -130,6 +130,11 @@ impl RealtimeDspEngine {
     pub fn limiter_gain_reduction_db(&self) -> f32 {
         self.limiter.current_gain_reduction_db()
     }
+
+    /// Returns the Epicenter dedicated sub-bass output leveler's live gain reduction in positive dB.
+    pub fn epicenter_gain_reduction_db(&self) -> f32 {
+        self.epicenter.current_gain_reduction_db()
+    }
 }
 
 #[cfg(test)]

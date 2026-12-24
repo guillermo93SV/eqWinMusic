@@ -56,20 +56,23 @@ describe('MockAudioGateway (Sprint 2 Extensions)', () => {
     expect(running.renderDeviceName).toContain('HT-S40R');
     expect(running.lastError).toBeNull();
 
-    // Heavy bass boost triggers negative limiter GR when active
+    // Heavy bass boost + active Epicenter triggers live limiter GR and Epicenter leveler GR
     const boosted = EqProfileModel.createDefault('basic')
       .updateBand('basic-bass', (b) => b.withGain(9))
       .withLimiterEnabled(true)
+      .withEpicenter({ enabled: true, intensity: 60, levelerEnabled: true, outputCeilingDb: -3.0 })
       .toDto();
     await gateway.applyDspState(boosted);
 
-    const activeGr = (await gateway.getEngineStatus()).limiterGainReductionDb;
-    expect(activeGr).toBeLessThan(0);
+    const activeStatus = await gateway.getEngineStatus();
+    expect(activeStatus.limiterGainReductionDb).toBeLessThan(0);
+    expect(activeStatus.epicenterGrDb).toBeGreaterThan(0);
 
     const stopped = await gateway.stopPassthroughEngine();
     expect(stopped.active).toBe(false);
     expect(stopped.mode).toBe('standby');
     expect(stopped.limiterGainReductionDb).toBe(0);
+    expect(stopped.epicenterGrDb).toBe(0);
   });
 
   it('hot-switches physical output via selectOutputDevice and notifies engine status subscribers', async () => {

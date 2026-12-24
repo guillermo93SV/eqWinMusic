@@ -424,6 +424,7 @@ export function App() {
 
       <EpicenterPanel
         epicenter={profile.epicenter}
+        levelerGrDb={engineStatus?.epicenterGrDb ?? 0}
         onChange={(patch) => commitProfile(profile.withEpicenter(patch))}
       />
 

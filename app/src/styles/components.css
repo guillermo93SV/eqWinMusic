@@ -1679,3 +1679,40 @@
   border-radius: 4px;
   margin-left: 3px;
 }
+
+/* Epicenter Output Leveler Sub-Strip */
+.epicenter-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.epicenter-leveler {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.epicenter-leveler-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.epicenter-leveler-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.epicenter-leveler-gr {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+}

@@ -44,6 +44,7 @@ pub struct WasapiPassthroughEngine {
     desired_dsp_state: Arc<RwLock<DspStateDto>>,
     dsp_state_version: Arc<AtomicU64>,
     limiter_gr_bits: Arc<AtomicU32>,
+    epicenter_gr_bits: Arc<AtomicU32>,
     idle_standby: Arc<AtomicBool>,
     status: Arc<RwLock<EngineStatusDto>>,
     last_physical_render_id: Arc<RwLock<Option<String>>>,
@@ -68,6 +69,7 @@ impl WasapiPassthroughEngine {
             desired_dsp_state: Arc::new(RwLock::new(DspStateDto::default())),
             dsp_state_version: Arc::new(AtomicU64::new(1)),
             limiter_gr_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
+            epicenter_gr_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
             idle_standby: Arc::new(AtomicBool::new(false)),
             status: Arc::new(RwLock::new(EngineStatusDto::default())),
             last_physical_render_id: Arc::new(RwLock::new(None)),
@@ -121,6 +123,11 @@ impl WasapiPassthroughEngine {
         } else {
             0.0
         };
+        dto.epicenter_gr_db = if dto.active {
+            f32::from_bits(self.epicenter_gr_bits.load(Ordering::Relaxed))
+        } else {
+            0.0
+        };
         dto.idle_standby = if dto.active {
             self.idle_standby.load(Ordering::Acquire)
         } else {
@@ -156,6 +163,7 @@ impl WasapiPassthroughEngine {
         let dsp_state = Arc::clone(&self.desired_dsp_state);
         let dsp_version = Arc::clone(&self.dsp_state_version);
         let limiter_gr = Arc::clone(&self.limiter_gr_bits);
+        let epicenter_gr = Arc::clone(&self.epicenter_gr_bits);
         let idle_flag = Arc::clone(&self.idle_standby);
         let status_ref = Arc::clone(&self.status);
         let last_phys_ref = Arc::clone(&self.last_physical_render_id);
@@ -180,6 +188,7 @@ impl WasapiPassthroughEngine {
                     dsp_state,
                     dsp_version,
                     limiter_gr,
+                    epicenter_gr,
                     idle_flag,
                     status_ref,
                     last_phys_ref,
@@ -198,6 +207,7 @@ impl WasapiPassthroughEngine {
                         dsp_state,
                         dsp_version,
                         limiter_gr,
+                        epicenter_gr,
                         idle_flag,
                         status_ref,
                         last_phys_ref,
@@ -229,6 +239,7 @@ impl WasapiPassthroughEngine {
                     render_device_name: Some(render_dev.name),
                     sample_rate_hz,
                     limiter_gain_reduction_db: 0.0,
+                    epicenter_gr_db: 0.0,
                     idle_standby: false,
                     last_error: None,
                 };
@@ -355,6 +366,8 @@ impl WasapiPassthroughEngine {
             }
         }
         self.limiter_gr_bits
+            .store(0.0f32.to_bits(), Ordering::Relaxed);
+        self.epicenter_gr_bits
             .store(0.0f32.to_bits(), Ordering::Relaxed);
         self.idle_standby.store(false, Ordering::Release);
     }
@@ -527,6 +540,7 @@ mod win_passthrough {
         desired_dsp_state: Arc<RwLock<DspStateDto>>,
         dsp_state_version: Arc<AtomicU64>,
         limiter_gr_bits: Arc<AtomicU32>,
+        epicenter_gr_bits: Arc<AtomicU32>,
         idle_standby_flag: Arc<AtomicBool>,
         status_ref: Arc<RwLock<EngineStatusDto>>,
         last_phys_ref: Arc<RwLock<Option<String>>>,
@@ -587,6 +601,7 @@ mod win_passthrough {
                     mark_stream_error(
                         &status_ref,
                         &limiter_gr_bits,
+                        &epicenter_gr_bits,
                         &idle_standby_flag,
                         &emitter_ref,
                         err.to_string(),
@@ -606,6 +621,7 @@ mod win_passthrough {
                 &desired_dsp_state,
                 &dsp_state_version,
                 &limiter_gr_bits,
+                &epicenter_gr_bits,
                 &idle_standby_flag,
                 &status_ref,
                 &emitter_ref,
@@ -622,6 +638,7 @@ mod win_passthrough {
                 mark_stream_error(
                     &status_ref,
                     &limiter_gr_bits,
+                    &epicenter_gr_bits,
                     &idle_standby_flag,
                     &emitter_ref,
                     err.to_string(),
@@ -642,6 +659,7 @@ mod win_passthrough {
         desired_dsp_state: &RwLock<DspStateDto>,
         dsp_state_version: &AtomicU64,
         limiter_gr_bits: &AtomicU32,
+        epicenter_gr_bits: &AtomicU32,
         idle_standby_flag: &AtomicBool,
         status_ref: &RwLock<EngineStatusDto>,
         emitter_ref: &RwLock<Option<StatusEmitterFn>>,
@@ -705,6 +723,7 @@ mod win_passthrough {
                     enter_idle_standby(
                         streams,
                         limiter_gr_bits,
+                        epicenter_gr_bits,
                         idle_standby_flag,
                         status_ref,
                         emitter_ref,
@@ -723,6 +742,7 @@ mod win_passthrough {
                     enter_idle_standby(
                         streams,
                         limiter_gr_bits,
+                        epicenter_gr_bits,
                         idle_standby_flag,
                         status_ref,
                         emitter_ref,
@@ -759,10 +779,14 @@ mod win_passthrough {
                 continue;
             }
 
-            // 5. Real-time OOP DSP pipeline (Preamp -> 32-band EQ -> Balance -> Bass Limiter)
+            // 5. Real-time OOP DSP pipeline (Preamp -> 32-band EQ -> Epicenter -> Balance -> Bass Limiter)
             dsp_engine.process_block(work_buf, work_frames, render_ch);
             limiter_gr_bits.store(
                 dsp_engine.limiter_gain_reduction_db().to_bits(),
+                Ordering::Relaxed,
+            );
+            epicenter_gr_bits.store(
+                dsp_engine.epicenter_gain_reduction_db().to_bits(),
                 Ordering::Relaxed,
             );
 
@@ -802,6 +826,7 @@ mod win_passthrough {
     fn enter_idle_standby(
         streams: &ActiveStreams,
         limiter_gr_bits: &AtomicU32,
+        epicenter_gr_bits: &AtomicU32,
         idle_standby_flag: &AtomicBool,
         status_ref: &RwLock<EngineStatusDto>,
         emitter_ref: &RwLock<Option<StatusEmitterFn>>,
@@ -809,11 +834,13 @@ mod win_passthrough {
         let _ = unsafe { streams.render_client.Stop() };
         let _ = unsafe { streams.render_client.Reset() };
         limiter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+        epicenter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
         idle_standby_flag.store(true, Ordering::Release);
 
         let snapshot = if let Ok(mut guard) = status_ref.write() {
             guard.idle_standby = true;
             guard.limiter_gain_reduction_db = 0.0;
+            guard.epicenter_gr_db = 0.0;
             Some(guard.clone())
         } else {
             None
@@ -889,6 +916,7 @@ mod win_passthrough {
             render_device_name: Some(render_dev.name.clone()),
             sample_rate_hz,
             limiter_gain_reduction_db: 0.0,
+            epicenter_gr_db: 0.0,
             idle_standby: false,
             last_error: None,
         };
@@ -1231,16 +1259,19 @@ mod win_passthrough {
     fn mark_stream_error(
         status_ref: &RwLock<EngineStatusDto>,
         limiter_gr_bits: &AtomicU32,
+        epicenter_gr_bits: &AtomicU32,
         idle_standby_flag: &AtomicBool,
         emitter_ref: &RwLock<Option<StatusEmitterFn>>,
         error: String,
     ) {
         limiter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+        epicenter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
         idle_standby_flag.store(false, Ordering::Release);
         let snapshot = if let Ok(mut guard) = status_ref.write() {
             guard.active = false;
             guard.mode = "standby".to_string();
             guard.idle_standby = false;
+            guard.epicenter_gr_db = 0.0;
             guard.last_error = Some(error);
             Some(guard.clone())
         } else {

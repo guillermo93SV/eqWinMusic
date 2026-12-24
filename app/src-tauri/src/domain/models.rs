@@ -218,6 +218,17 @@ pub const MIN_EPICENTER_WIDE: f32 = 0.5;
 pub const MAX_EPICENTER_WIDE: f32 = 2.0;
 pub const MIN_EPICENTER_PFM_HZ: f32 = 20.0;
 pub const MAX_EPICENTER_PFM_HZ: f32 = 40.0;
+pub const MIN_EPICENTER_OUTPUT_CEILING_DB: f32 = -12.0;
+pub const MAX_EPICENTER_OUTPUT_CEILING_DB: f32 = 0.0;
+pub const DEFAULT_EPICENTER_OUTPUT_CEILING_DB: f32 = -3.0;
+
+fn default_epicenter_leveler_enabled() -> bool {
+    true
+}
+
+fn default_epicenter_output_ceiling_db() -> f32 {
+    DEFAULT_EPICENTER_OUTPUT_CEILING_DB
+}
 
 /// Purist Digital Epicenter sub-harmonic bass restorer parameters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -228,6 +239,10 @@ pub struct EpicenterDto {
     pub sweep_hz: f32,
     pub wide: f32,
     pub pfm_subsonic_hz: f32,
+    #[serde(default = "default_epicenter_leveler_enabled")]
+    pub leveler_enabled: bool,
+    #[serde(default = "default_epicenter_output_ceiling_db")]
+    pub output_ceiling_db: f32,
 }
 
 impl Default for EpicenterDto {
@@ -238,6 +253,8 @@ impl Default for EpicenterDto {
             sweep_hz: 42.0,
             wide: 1.0,
             pfm_subsonic_hz: 28.0,
+            leveler_enabled: default_epicenter_leveler_enabled(),
+            output_ceiling_db: default_epicenter_output_ceiling_db(),
         }
     }
 }
@@ -265,6 +282,13 @@ impl EpicenterDto {
                 28.0,
                 MIN_EPICENTER_PFM_HZ,
                 MAX_EPICENTER_PFM_HZ,
+            ),
+            leveler_enabled: self.leveler_enabled,
+            output_ceiling_db: sanitize_clamped(
+                self.output_ceiling_db,
+                DEFAULT_EPICENTER_OUTPUT_CEILING_DB,
+                MIN_EPICENTER_OUTPUT_CEILING_DB,
+                MAX_EPICENTER_OUTPUT_CEILING_DB,
             ),
         }
     }
@@ -512,6 +536,8 @@ pub struct EngineStatusDto {
     pub sample_rate_hz: u32,
     pub limiter_gain_reduction_db: f32,
     #[serde(default)]
+    pub epicenter_gr_db: f32,
+    #[serde(default)]
     pub idle_standby: bool,
     pub last_error: Option<String>,
 }
@@ -527,6 +553,7 @@ impl Default for EngineStatusDto {
             render_device_name: None,
             sample_rate_hz: 48_000,
             limiter_gain_reduction_db: 0.0,
+            epicenter_gr_db: 0.0,
             idle_standby: false,
             last_error: None,
         }
@@ -608,6 +635,8 @@ mod tests {
             sweep_hz: f32::NAN,
             wide: 0.1,
             pfm_subsonic_hz: 99.0,
+            leveler_enabled: true,
+            output_ceiling_db: 6.0,
         };
         let clean = dirty.sanitized();
         assert!(clean.enabled);
@@ -615,6 +644,15 @@ mod tests {
         assert_eq!(clean.sweep_hz, 42.0);
         assert_eq!(clean.wide, 0.5);
         assert_eq!(clean.pfm_subsonic_hz, 40.0);
+        assert!(clean.leveler_enabled);
+        assert_eq!(clean.output_ceiling_db, 0.0);
+
+        // Verify backwards compatibility with legacy session.json missing new leveler fields
+        let legacy_json =
+            r#"{"enabled":true,"intensity":45.0,"sweepHz":42.0,"wide":1.0,"pfmSubsonicHz":28.0}"#;
+        let parsed: EpicenterDto = serde_json::from_str(legacy_json).expect("legacy json parses");
+        assert!(parsed.leveler_enabled);
+        assert_eq!(parsed.output_ceiling_db, DEFAULT_EPICENTER_OUTPUT_CEILING_DB);
     }
 
     #[test]

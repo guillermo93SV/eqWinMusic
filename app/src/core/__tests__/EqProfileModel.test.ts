@@ -184,6 +184,8 @@ describe('EqProfileModel', () => {
       sweepHz: 42,
       wide: 1.0,
       pfmSubsonicHz: 28,
+      levelerEnabled: true,
+      outputCeilingDb: -3.0,
     });
 
     const clampedHigh = base.withEpicenter({
@@ -192,6 +194,8 @@ describe('EqProfileModel', () => {
       sweepHz: 120,
       wide: 5.0,
       pfmSubsonicHz: 80,
+      levelerEnabled: false,
+      outputCeilingDb: 8.0,
     });
     expect(clampedHigh.epicenter).toEqual({
       enabled: true,
@@ -199,6 +203,8 @@ describe('EqProfileModel', () => {
       sweepHz: 63,
       wide: 2.0,
       pfmSubsonicHz: 40,
+      levelerEnabled: false,
+      outputCeilingDb: 0,
     });
 
     const clampedLow = clampedHigh.withEpicenter({
@@ -206,6 +212,8 @@ describe('EqProfileModel', () => {
       sweepHz: 10,
       wide: 0.1,
       pfmSubsonicHz: 5,
+      levelerEnabled: true,
+      outputCeilingDb: -24,
     });
     expect(clampedLow.epicenter).toEqual({
       enabled: true,
@@ -213,6 +221,8 @@ describe('EqProfileModel', () => {
       sweepHz: 27,
       wide: 0.5,
       pfmSubsonicHz: 20,
+      levelerEnabled: true,
+      outputCeilingDb: -12,
     });
 
     // Preserved in toDto() and across mode switches
@@ -229,6 +239,8 @@ describe('EqProfileModel', () => {
       sweepHz: 42,
       wide: 1.0,
       pfmSubsonicHz: 28,
+      levelerEnabled: true,
+      outputCeilingDb: -3.0,
     });
   });
 });
