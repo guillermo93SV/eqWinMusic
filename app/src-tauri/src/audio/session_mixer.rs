@@ -55,6 +55,11 @@ pub fn format_session_display_name(
     }
 }
 
+/// Returns `true` if a WASAPI audio session belongs to the running eqWinMusic process itself.
+pub fn is_self_process_session(pid: u32, is_system_sounds: bool) -> bool {
+    !is_system_sounds && pid == std::process::id()
+}
+
 #[cfg(windows)]
 mod imp {
     use windows::core::Interface;
@@ -69,7 +74,7 @@ mod imp {
 
     use crate::audio::com_guard::{lookup_process_name, CoTaskMemString, ComApartmentGuard};
     use crate::audio::session_mixer::{
-        format_session_display_name, AppSessionMixer, WasapiSessionMixer,
+        format_session_display_name, is_self_process_session, AppSessionMixer, WasapiSessionMixer,
     };
     use crate::domain::error::{EqWinError, EqWinResult};
     use crate::domain::models::AppSessionDto;
@@ -213,6 +218,9 @@ mod imp {
 
         let is_system_sounds = unsafe { control2.IsSystemSoundsSession() } == S_OK;
         let pid = unsafe { control2.GetProcessId() }.unwrap_or(0);
+        if is_self_process_session(pid, is_system_sounds) {
+            return None;
+        }
         let id = extract_session_id(&control2);
 
         let raw_display_name = unsafe { control.GetDisplayName() }
@@ -275,7 +283,15 @@ impl AppSessionMixer for WasapiSessionMixer {
 
 #[cfg(test)]
 mod tests {
-    use super::format_session_display_name;
+    use super::{format_session_display_name, is_self_process_session};
+
+    #[test]
+    fn filters_own_process_pid_from_app_mixer() {
+        let my_pid = std::process::id();
+        assert!(is_self_process_session(my_pid, false));
+        assert!(!is_self_process_session(my_pid, true));
+        assert!(!is_self_process_session(my_pid.wrapping_add(1), false));
+    }
 
     #[test]
     fn formats_display_names_from_wasapi_metadata_and_process_names() {

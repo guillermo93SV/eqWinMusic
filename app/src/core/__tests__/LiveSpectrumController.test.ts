@@ -22,6 +22,9 @@ function createControlledGateway() {
     getEngineStatus: () => base.getEngineStatus(),
     startPassthroughEngine: (cap, ren) => base.startPassthroughEngine(cap, ren),
     stopPassthroughEngine: () => base.stopPassthroughEngine(),
+    selectOutputDevice: (deviceId) => base.selectOutputDevice(deviceId),
+    getAutostartEnabled: () => base.getAutostartEnabled(),
+    setAutostartEnabled: (enabled) => base.setAutostartEnabled(enabled),
     getSpectrumFrame: async () => ({
       bins: new Array(64).fill(0),
       peakLeft: 0,
@@ -35,6 +38,7 @@ function createControlledGateway() {
     },
     subscribeToDevicesChanged: (cb) => base.subscribeToDevicesChanged(cb),
     subscribeToDspStateChanged: (cb) => base.subscribeToDspStateChanged(cb),
+    subscribeToEngineStatusChanged: (cb) => base.subscribeToEngineStatusChanged(cb),
     subscribeToMasterVolumeChanged: (cb) => base.subscribeToMasterVolumeChanged(cb),
     getDspState: () => base.getDspState(),
     applyDspState: (state) => base.applyDspState(state),

@@ -4,49 +4,70 @@ pub mod controller;
 pub mod domain;
 pub mod dsp;
 pub mod ipc;
+pub mod persistence;
 pub mod presets;
 pub mod tray;
 
 use std::sync::Arc;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 use crate::audio::{
-    ApoStatusInspector, CaptureDeviceProvider, EndpointVolumeController, LiveSpectrumService,
-    RoutedEndpointVolume, TauriDeviceChangeListener, VolumeSyncService, WasapiCaptureProvider,
-    WasapiDeviceProvider, WasapiDeviceWatcher, WasapiEndpointVolume, WasapiPassthroughEngine,
-    WasapiSessionMixer, WindowsApoStatusInspector,
+    ApoStatusInspector, AudioDeviceProvider, CaptureDeviceProvider, DefaultEndpointPolicy,
+    EndpointVolumeController, LiveSpectrumService, RoutedEndpointVolume, TauriDeviceChangeListener,
+    VolumeSyncService, WasapiCaptureProvider, WasapiDeviceProvider, WasapiDeviceWatcher,
+    WasapiEndpointVolume, WasapiPassthroughEngine, WasapiSessionMixer, WindowsApoStatusInspector,
+    WindowsPolicyConfig, ENGINE_STATUS_CHANGED_EVENT,
 };
 use crate::commands::audio_commands;
 use crate::controller::EqController;
+use crate::domain::models::DspStateDto;
 use crate::ipc::{DspBridge, FanoutDspBridge, SharedMemoryDspBridge};
+use crate::persistence::{
+    AutoStartService, JsonSessionStore, SessionStore, WindowsAutoStartService,
+};
 use crate::presets::JsonPresetRepository;
 use crate::tray::TrayManager;
 
 /// Composed production dependency graph wired at application startup.
 pub struct ProductionServices {
     pub controller: Arc<EqController>,
+    pub device_provider: Arc<dyn AudioDeviceProvider>,
     pub capture_provider: Arc<dyn CaptureDeviceProvider>,
     pub apo_inspector: Arc<dyn ApoStatusInspector>,
     pub spectrum_service: Arc<LiveSpectrumService>,
     pub passthrough_engine: Arc<WasapiPassthroughEngine>,
     pub volume_sync: Arc<VolumeSyncService>,
+    pub session_store: Arc<dyn SessionStore>,
+    pub autostart_service: Arc<dyn AutoStartService>,
+    pub preferred_render_device_id: Option<String>,
 }
 
-/// Composition root assembling production WASAPI, IPC, DSP, FFT, and JSON repository implementations.
+/// Composition root assembling production WASAPI, IPC, DSP, FFT, persistence, and policy services.
 pub fn build_production_services() -> ProductionServices {
-    let device_provider = Arc::new(WasapiDeviceProvider::new());
+    let device_provider: Arc<dyn AudioDeviceProvider> = Arc::new(WasapiDeviceProvider::new());
     let capture_provider: Arc<dyn CaptureDeviceProvider> = Arc::new(WasapiCaptureProvider::new());
     let session_mixer = Arc::new(WasapiSessionMixer::new());
     let raw_endpoint_volume = Arc::new(WasapiEndpointVolume::new());
+    let endpoint_policy: Arc<dyn DefaultEndpointPolicy> = Arc::new(WindowsPolicyConfig::new());
     let shm_bridge: Arc<dyn DspBridge> = Arc::new(SharedMemoryDspBridge::new_default());
     let preset_repository = Arc::new(JsonPresetRepository::default_appdata());
+    let session_store: Arc<dyn SessionStore> = Arc::new(JsonSessionStore::default_appdata());
+    let autostart_service: Arc<dyn AutoStartService> = Arc::new(WindowsAutoStartService::new());
+
+    let restored_session = session_store.load().ok().flatten();
+    let initial_dsp_state = restored_session
+        .as_ref()
+        .map(|s| s.dsp_state.clone())
+        .unwrap_or_else(DspStateDto::default);
+    let preferred_render_device_id = restored_session.and_then(|s| s.preferred_render_device_id);
 
     let spectrum_service = Arc::new(LiveSpectrumService::new(shm_bridge.clone()));
     let passthrough_engine = Arc::new(WasapiPassthroughEngine::new(
         device_provider.clone(),
         capture_provider.clone(),
         spectrum_service.clone(),
+        endpoint_policy,
     ));
 
     let endpoint_volume: Arc<dyn EndpointVolumeController> = Arc::new(RoutedEndpointVolume::new(
@@ -65,24 +86,31 @@ pub fn build_production_services() -> ProductionServices {
         move |state| passthrough_sink.update_dsp_state(state),
     ));
 
-    let controller = Arc::new(EqController::new(
+    let controller = Arc::new(EqController::with_initial_state(
         device_provider.clone(),
         session_mixer,
         endpoint_volume,
         dsp_bridge,
         preset_repository,
+        initial_dsp_state,
     ));
 
-    let apo_inspector: Arc<dyn ApoStatusInspector> =
-        Arc::new(WindowsApoStatusInspector::new(device_provider, shm_bridge));
+    let apo_inspector: Arc<dyn ApoStatusInspector> = Arc::new(WindowsApoStatusInspector::new(
+        device_provider.clone(),
+        shm_bridge,
+    ));
 
     ProductionServices {
         controller,
+        device_provider,
         capture_provider,
         apo_inspector,
         spectrum_service,
         passthrough_engine,
         volume_sync,
+        session_store,
+        autostart_service,
+        preferred_render_device_id,
     }
 }
 
@@ -91,17 +119,22 @@ pub fn build_production_services() -> ProductionServices {
 pub fn run() {
     let services = build_production_services();
     let controller_for_setup = Arc::clone(&services.controller);
+    let device_provider_for_setup = Arc::clone(&services.device_provider);
     let spectrum_for_setup = Arc::clone(&services.spectrum_service);
     let passthrough_for_setup = Arc::clone(&services.passthrough_engine);
     let volume_sync_for_setup = Arc::clone(&services.volume_sync);
+    let session_store_for_setup = Arc::clone(&services.session_store);
+    let preferred_render_for_setup = services.preferred_render_device_id.clone();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(services.controller)
         .manage(services.capture_provider)
         .manage(services.apo_inspector)
         .manage(services.spectrum_service)
         .manage(services.passthrough_engine)
         .manage(services.volume_sync)
+        .manage(services.session_store)
+        .manage(services.autostart_service)
         .setup(move |app| {
             let handle = app.handle();
             TrayManager::install(handle)?;
@@ -110,18 +143,28 @@ pub fn run() {
                 TrayManager::position_near_taskbar(&window);
             }
 
+            // Stream engine status updates (routing, idle standby, sleep/wake reconnect) to the UI.
+            let status_handle = handle.clone();
+            passthrough_for_setup.attach_status_emitter(move |status| {
+                let _ = status_handle.emit(ENGINE_STATUS_CHANGED_EVENT, &status);
+            });
+
             spectrum_for_setup.start(handle.clone());
 
-            // Auto-start real-time WASAPI pass-through if VB-Cable + physical speakers are ready
-            passthrough_for_setup.try_autostart();
+            // Auto-start real-time WASAPI pass-through on the saved physical output if ready.
+            passthrough_for_setup
+                .try_autostart_with_preferred(preferred_render_for_setup.as_deref());
 
-            // Mirror Windows keyboard/taskbar volume changes on CABLE Input <-> physical speakers
+            // Mirror Windows keyboard/taskbar volume changes on CABLE Input <-> physical speakers.
             volume_sync_for_setup.start(handle.clone());
 
             let listener = Arc::new(TauriDeviceChangeListener::new(
                 handle.clone(),
                 controller_for_setup,
                 spectrum_for_setup,
+                passthrough_for_setup,
+                session_store_for_setup,
+                device_provider_for_setup,
             ));
             let watcher = WasapiDeviceWatcher::start(listener);
             app.manage(watcher);
@@ -147,9 +190,21 @@ pub fn run() {
             audio_commands::get_engine_status,
             audio_commands::start_passthrough_engine,
             audio_commands::stop_passthrough_engine,
+            audio_commands::select_output_device,
+            audio_commands::get_autostart_enabled,
+            audio_commands::set_autostart_enabled,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running eqWinMusic Tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building eqWinMusic Tauri application");
+
+    // Guaranteed graceful exit restoration: always stop pass-through and restore physical speakers.
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            if let Some(engine) = app_handle.try_state::<Arc<WasapiPassthroughEngine>>() {
+                let _ = engine.stop();
+            }
+        }
+    });
 }
 
 #[cfg(test)]

@@ -2,24 +2,35 @@ import type { CSSProperties } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { AudioMath } from '../core/models/AudioMath';
 import type { EqBandDto } from '../core/models/AudioTypes';
+import { isAuxPassFilterBand, type AuxPassFilterKind } from '../core/models/EqModeTemplates';
+import type { AuxPassFilterPatch } from '../core/models/EqProfileModel';
 import type { LiveSpectrumController } from '../core/services/LiveSpectrumController';
 import { MiniCurvePreview } from './MiniCurvePreview';
+import { PassFilterStrip } from './PassFilterStrip';
 
 export interface GraphicEqViewProps {
   readonly bands: readonly EqBandDto[];
+  readonly hpfBand: EqBandDto;
+  readonly lpfBand: EqBandDto;
   readonly bypass: boolean;
   readonly spectrumController: LiveSpectrumController;
   readonly onChangeBandGain: (bandId: string, gainDb: number) => void;
+  readonly onUpdateAuxFilter: (kind: AuxPassFilterKind, patch: AuxPassFilterPatch) => void;
   readonly onResetAll: () => void;
 }
 
 export function GraphicEqView({
   bands,
+  hpfBand,
+  lpfBand,
   bypass,
   spectrumController,
   onChangeBandGain,
+  onUpdateAuxFilter,
   onResetAll,
 }: GraphicEqViewProps) {
+  const graphicBands = bands.filter((band) => !isAuxPassFilterBand(band));
+
   return (
     <section className="hw-card bypass-dim" aria-label="10-Band ISO Graphic Equalizer">
       <div className="section-toolbar">
@@ -33,7 +44,7 @@ export function GraphicEqView({
       <MiniCurvePreview bands={bands} bypass={bypass} spectrumController={spectrumController} />
 
       <div className="graphic-faders">
-        {bands.map((band) => {
+        {graphicBands.map((band) => {
           const clamped = AudioMath.clamp(band.gainDb, -12, 12);
           const progress = `${((clamped + 12) / 24) * 100}%`;
           const dbClass =
@@ -74,6 +85,12 @@ export function GraphicEqView({
           );
         })}
       </div>
+
+      <PassFilterStrip
+        hpfBand={hpfBand}
+        lpfBand={lpfBand}
+        onUpdateAuxFilter={onUpdateAuxFilter}
+      />
     </section>
   );
 }

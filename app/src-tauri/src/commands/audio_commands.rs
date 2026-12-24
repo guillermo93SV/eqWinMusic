@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::audio::{
     ApoStatusInspector, CaptureDeviceProvider, LiveSpectrumService, WasapiPassthroughEngine,
+    DSP_STATE_CHANGED_EVENT, ENGINE_STATUS_CHANGED_EVENT,
 };
 use crate::controller::EqController;
 use crate::domain::error::EqWinResult;
@@ -11,6 +12,7 @@ use crate::domain::models::{
     ApoStatusDto, AppSessionDto, AudioDeviceDto, CaptureDeviceDto, DspStateDto, EngineStatusDto,
     MasterVolumeDto, PresetDto, SpectrumFrameDto,
 };
+use crate::persistence::{AutoStartService, PersistedSession, SessionStore};
 
 #[tauri::command]
 pub fn get_audio_devices(
@@ -60,8 +62,30 @@ pub fn get_dsp_state(controller: State<'_, Arc<EqController>>) -> EqWinResult<Ds
 pub fn apply_dsp_state(
     state: DspStateDto,
     controller: State<'_, Arc<EqController>>,
+    passthrough: State<'_, Arc<WasapiPassthroughEngine>>,
+    session_store: State<'_, Arc<dyn SessionStore>>,
 ) -> EqWinResult<()> {
-    controller.apply_dsp_state(state)
+    controller.apply_dsp_state(state)?;
+
+    if let Ok(saved_state) = controller.get_dsp_state() {
+        let preferred_render_device_id = passthrough
+            .status()
+            .render_device_id
+            .or_else(|| {
+                session_store
+                    .load()
+                    .ok()
+                    .flatten()
+                    .and_then(|s| s.preferred_render_device_id)
+            });
+
+        let _ = session_store.save(&PersistedSession {
+            dsp_state: saved_state,
+            preferred_render_device_id,
+        });
+    }
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -152,4 +176,44 @@ pub fn stop_passthrough_engine(
     passthrough: State<'_, Arc<WasapiPassthroughEngine>>,
 ) -> EqWinResult<EngineStatusDto> {
     Ok(passthrough.stop())
+}
+
+#[tauri::command]
+pub fn select_output_device(
+    device_id: String,
+    app_handle: AppHandle,
+    controller: State<'_, Arc<EqController>>,
+    passthrough: State<'_, Arc<WasapiPassthroughEngine>>,
+    session_store: State<'_, Arc<dyn SessionStore>>,
+) -> EqWinResult<EngineStatusDto> {
+    let status = passthrough.switch_render_device(&device_id)?;
+
+    if let Ok(Some(new_state)) = controller.apply_super_preset_for_device(&device_id) {
+        let _ = app_handle.emit(DSP_STATE_CHANGED_EVENT, &new_state);
+    }
+
+    if let Ok(dsp_state) = controller.get_dsp_state() {
+        let _ = session_store.save(&PersistedSession {
+            dsp_state,
+            preferred_render_device_id: Some(device_id),
+        });
+    }
+
+    let _ = app_handle.emit(ENGINE_STATUS_CHANGED_EVENT, &status);
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn get_autostart_enabled(
+    autostart: State<'_, Arc<dyn AutoStartService>>,
+) -> EqWinResult<bool> {
+    autostart.is_enabled()
+}
+
+#[tauri::command]
+pub fn set_autostart_enabled(
+    enabled: bool,
+    autostart: State<'_, Arc<dyn AutoStartService>>,
+) -> EqWinResult<bool> {
+    autostart.set_enabled(enabled)
 }

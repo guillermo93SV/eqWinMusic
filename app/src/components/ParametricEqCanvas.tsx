@@ -74,7 +74,6 @@ export function ParametricEqCanvas({
     rendererRef.current = renderer;
 
     let frameId = 0;
-    let lastTime = performance.now();
     let lastMeterSync = 0;
 
     const draw = (now: number) => {
@@ -91,10 +90,8 @@ export function ParametricEqCanvas({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       renderer.setSize(width, height);
 
-      const deltaSec = (now - lastTime) / 1000;
-      lastTime = now;
       const cur = stateRef.current;
-      const snapshot = spectrumController.sampleForRender(deltaSec, cur.bands, cur.bypass);
+      const snapshot = spectrumController.tickAt(now, cur.bands, cur.bypass);
 
       renderer.render(ctx, {
         bands: cur.bands,

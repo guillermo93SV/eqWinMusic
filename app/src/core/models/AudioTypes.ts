@@ -57,6 +57,7 @@ export interface EngineStatusDto {
   sampleRateHz: number;
   limiterGainReductionDb: number;
   lastError: string | null;
+  idleStandby?: boolean;
 }
 
 export type SpectrumSource = 'apo' | 'dsp' | 'loopback' | 'idle';
@@ -93,6 +94,14 @@ export interface EqBandDto {
   enabled: boolean;
 }
 
+export interface EpicenterDto {
+  enabled: boolean;
+  intensity: number;
+  sweepHz: number;
+  wide: number;
+  pfmSubsonicHz: number;
+}
+
 export interface DspStateDto {
   bypass: boolean;
   preampDb: number;
@@ -101,6 +110,7 @@ export interface DspStateDto {
   mode: EqMode;
   activePresetId: string | null;
   bands: EqBandDto[];
+  epicenter?: EpicenterDto;
 }
 
 export type PresetCategory = 'factory' | 'user' | 'autoeq';

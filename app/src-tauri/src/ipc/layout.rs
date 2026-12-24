@@ -386,7 +386,7 @@ mod tests {
     use std::mem::{align_of, offset_of, size_of};
 
     use super::*;
-    use crate::domain::models::{ChannelMask, EqBandDto, EqMode, FilterType};
+    use crate::domain::models::{ChannelMask, EpicenterDto, EqBandDto, EqMode, FilterType};
 
     #[test]
     fn eq_band_params_matches_cpp_32_byte_layout() {
@@ -504,6 +504,7 @@ mod tests {
             mode: EqMode::Expert,
             active_preset_id: None,
             bands,
+            epicenter: EpicenterDto::default(),
         };
 
         let snapshot = DspParametersSnapshot::from(&state);

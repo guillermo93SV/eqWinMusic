@@ -8,6 +8,7 @@ pub mod endpoint_volume;
 pub mod fft_processor;
 pub mod loopback_capturer;
 pub mod passthrough_engine;
+pub mod policy_config;
 pub mod session_mixer;
 pub mod spectrum_service;
 pub mod volume_sync;
@@ -25,7 +26,8 @@ pub use device_watcher::{
 pub use endpoint_volume::{EndpointVolumeController, WasapiEndpointVolume};
 pub use fft_processor::{FftProcessor, FFT_SIZE, SPECTRUM_BANDS};
 pub use loopback_capturer::WasapiLoopbackCapturer;
-pub use passthrough_engine::WasapiPassthroughEngine;
+pub use passthrough_engine::{WasapiPassthroughEngine, ENGINE_STATUS_CHANGED_EVENT};
+pub use policy_config::{DefaultEndpointPolicy, MockEndpointPolicy, WindowsPolicyConfig};
 pub use session_mixer::{AppSessionMixer, WasapiSessionMixer};
 pub use spectrum_service::{LiveSpectrumService, SPECTRUM_FRAME_EVENT};
 pub use volume_sync::{RoutedEndpointVolume, VolumeSyncService, MASTER_VOLUME_CHANGED_EVENT};

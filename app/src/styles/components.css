@@ -1267,3 +1267,415 @@
   color: #fbbf24;
   box-shadow: 0 0 10px rgba(245, 158, 11, 0.22);
 }
+
+/* Sprint 4: Bluetooth Idle Sleep Pill & Start with Windows Switch */
+.apo-pill--sleep {
+  color: #5eead4;
+  border-color: rgba(94, 234, 212, 0.32);
+  background: rgba(20, 184, 166, 0.11);
+}
+
+.apo-pill--sleep .apo-pill-dot {
+  box-shadow: none;
+  opacity: 0.78;
+}
+
+.setting-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.setting-switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.setting-switch-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.setting-switch-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.toggle-switch {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: #232a3a;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.toggle-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.toggle-switch--on {
+  background: var(--accent-dim);
+  border-color: var(--accent-border);
+}
+
+.toggle-switch-knob {
+  display: block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transform: translateX(0);
+  transition: transform 150ms ease, background 150ms ease;
+}
+
+.toggle-switch--on .toggle-switch-knob {
+  background: var(--accent);
+  transform: translateX(15px);
+}
+
+/* Bonus Sprint 4: Combined High-Pass & Low-Pass Filter Strip */
+.pass-filter-strip {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.pass-filter-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.pass-filter-card--active {
+  border-color: var(--accent-border);
+  background: linear-gradient(180deg, rgba(46, 230, 197, 0.06) 0%, var(--bg-input) 100%);
+}
+
+.pass-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pass-filter-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.pass-filter-sub {
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+
+.pass-filter-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Studio Output & Headroom Stage (dBFS Meters + Reverse-Filling Limiter GR) */
+.output-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.output-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.output-dbfs-readout {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.clip-led {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: all 130ms ease;
+}
+
+.clip-led--tripped {
+  background: rgba(244, 63, 94, 0.25);
+  border-color: rgba(244, 63, 94, 0.78);
+  color: #fda4af;
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.45);
+}
+
+.dbfs-meter-block {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 7px 9px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dbfs-lane {
+  display: grid;
+  grid-template-columns: 12px 1fr;
+  align-items: center;
+  gap: 7px;
+}
+
+.dbfs-ch {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.dbfs-track {
+  position: relative;
+  height: 7px;
+  border-radius: 4px;
+  background: #1a2130;
+  overflow: hidden;
+}
+
+/* Studio dBFS color zones:
+   0..75% (-48..-12 dB) Emerald, 75..87.5% (-12..-6 dB) Cyan/Lime,
+   87.5..97.9% (-6..-1 dB) Amber, 97.9..100% (-1..0 dB) Red */
+.dbfs-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    #10b981 0%,
+    #2ee6c5 75%,
+    #a3e635 87.5%,
+    #f59e0b 94%,
+    #f43f5e 98.5%
+  );
+  background-size: 460px 100%;
+  will-change: width;
+}
+
+.dbfs-hold {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #f8fafc;
+  box-shadow: 0 0 4px rgba(248, 250, 252, 0.7);
+  transform: translateX(-1px);
+  will-change: left;
+}
+
+.dbfs-scale {
+  position: relative;
+  height: 12px;
+  margin-left: 19px;
+  font-size: 8.5px;
+  color: var(--text-muted);
+}
+
+.dbfs-tick {
+  position: absolute;
+  top: 0;
+  line-height: 12px;
+}
+
+.dbfs-tick--start {
+  transform: translateX(0);
+}
+
+.dbfs-tick--mid {
+  transform: translateX(-50%);
+}
+
+.dbfs-tick--end {
+  transform: translateX(-100%);
+  color: #fb7185;
+  font-weight: 700;
+}
+
+.eq-peak-chip {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--boost-amber-dim);
+  color: #fbbf24;
+}
+
+.limiter-gr-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.gr-meter-track {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Reverse-filling amber compression bar: 0 dB on right -> -12 dB on left */
+.gr-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(270deg, #f59e0b 0%, #fbbf24 55%, #f43f5e 100%);
+  transition: width 85ms linear;
+}
+
+/* Sprint 4.5: Purist Epicenter Sub-Harmonic Bass Panel */
+.epicenter-card {
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.epicenter-card--active {
+  border-color: rgba(249, 115, 22, 0.45);
+  background: linear-gradient(180deg, rgba(249, 115, 22, 0.08) 0%, var(--bg-panel) 100%);
+}
+
+.epicenter-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.epicenter-title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.epicenter-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3f4a5f;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: all 160ms ease;
+}
+
+.epicenter-led--on {
+  background: #fb923c;
+  border-color: #fed7aa;
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.85);
+}
+
+.epicenter-icon {
+  color: #fb923c;
+}
+
+.epicenter-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+}
+
+.epicenter-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.value-pill--epicenter {
+  color: #fdba74;
+  border-color: rgba(249, 115, 22, 0.42);
+  background: rgba(249, 115, 22, 0.14);
+}
+
+.mini-badge-btn--epicenter {
+  border-color: rgba(249, 115, 22, 0.55);
+  background: rgba(249, 115, 22, 0.2);
+  color: #fed7aa;
+}
+
+.epicenter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.epicenter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.epicenter-det {
+  color: var(--text-muted);
+  font-size: 9.5px;
+}
+
+.epicenter-slider-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+/* Subtle 35%–55% Purist sweet-spot guide bar */
+.sweet-spot-band {
+  position: absolute;
+  left: 35%;
+  width: 20%;
+  top: 50%;
+  height: 9px;
+  transform: translateY(-50%);
+  border-radius: 3px;
+  background: rgba(251, 146, 60, 0.2);
+  border: 1px solid rgba(251, 146, 60, 0.42);
+  pointer-events: none;
+}
+
+.sweet-spot-tag {
+  font-size: 9px;
+  font-weight: 700;
+  color: #fdba74;
+  background: rgba(249, 115, 22, 0.18);
+  padding: 0 5px;
+  border-radius: 4px;
+  margin-left: 3px;
+}

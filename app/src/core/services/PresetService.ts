@@ -9,12 +9,12 @@ function buildIsoPreset(
   preampDb: number,
   gains: readonly number[],
 ): PresetDto {
-  const bands: EqBandDto[] = EqProfileModel.ADVANCED_ISO_FREQUENCIES.map((freq, idx) => ({
+  const bands: EqBandDto[] = EqProfileModel.ADVANCED_ISO_SPECS.map((spec, idx) => ({
     id: `${id}-iso-${idx}`,
-    filterType: 'peaking',
-    frequencyHz: freq,
+    filterType: spec.filterType,
+    frequencyHz: spec.frequencyHz,
     gainDb: gains[idx] ?? 0,
-    qFactor: 1.414,
+    qFactor: spec.qFactor,
     channelMask: 'both',
     enabled: true,
   }));

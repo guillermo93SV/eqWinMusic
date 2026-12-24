@@ -1,7 +1,11 @@
+use std::sync::Arc;
+
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, PhysicalPosition, Runtime, WebviewWindow};
+
+use crate::audio::WasapiPassthroughEngine;
 
 const TRAY_ID: &str = "eqwinmusic-tray";
 const MENU_TOGGLE_ID: &str = "toggle";
@@ -28,7 +32,12 @@ impl TrayManager {
             .show_menu_on_left_click(false)
             .on_menu_event(|app_handle, event| match event.id.as_ref() {
                 MENU_TOGGLE_ID => Self::toggle_popover(app_handle),
-                MENU_QUIT_ID => app_handle.exit(0),
+                MENU_QUIT_ID => {
+                    if let Some(engine) = app_handle.try_state::<Arc<WasapiPassthroughEngine>>() {
+                        let _ = engine.stop();
+                    }
+                    app_handle.exit(0);
+                }
                 _ => {}
             })
             .on_tray_icon_event(|tray, event| {

@@ -1,22 +1,41 @@
 import { FrequencyResponseCalculator } from '../dsp/FrequencyResponseCalculator';
 import { AudioMath } from './AudioMath';
+import { EpicenterModel } from './EpicenterModel';
 import { EqBandModel } from './EqBandModel';
 import {
   ADVANCED_ISO_FREQUENCIES,
+  ADVANCED_ISO_SPECS,
+  AUX_HPF_BAND_ID,
+  AUX_LPF_BAND_ID,
   BASIC_BAND_SPECS,
+  createDefaultAuxPassFilter,
   createDefaultBandsForMode,
+  getAuxPassFilterId,
+  isAuxPassFilterBand,
+  upgradeLegacyAdvancedBands,
+  type AuxPassFilterKind,
 } from './EqModeTemplates';
-import type { DspStateDto, EqBandDto, EqMode, PresetDto } from './AudioTypes';
+import type { DspStateDto, EpicenterDto, EqBandDto, EqMode, PresetDto } from './AudioTypes';
+
+export interface AuxPassFilterPatch {
+  readonly enabled?: boolean;
+  readonly frequencyHz?: number;
+  readonly qFactor?: number;
+}
 
 /**
  * Immutable aggregate root representing the full equalizer & master DSP profile.
- * Handles switching cleanly between Basic (3-band), Advanced (10-band ISO),
- * and Expert (parametric up to 32 bands), plus auto-preamp headroom calculation.
+ * Handles switching cleanly between Basic (3-band), smooth Advanced (10-band ISO),
+ * and Expert (parametric up to 32 bands), combined HPF/LPF pass filters,
+ * Purist Epicenter sub-harmonic bass settings, and auto-preamp calculation.
  */
 export class EqProfileModel {
   static readonly MAX_EXPERT_BANDS = 32;
+  static readonly AUX_HPF_BAND_ID = AUX_HPF_BAND_ID;
+  static readonly AUX_LPF_BAND_ID = AUX_LPF_BAND_ID;
   static readonly BASIC_SPECS = BASIC_BAND_SPECS;
   static readonly ADVANCED_ISO_FREQUENCIES = ADVANCED_ISO_FREQUENCIES;
+  static readonly ADVANCED_ISO_SPECS = ADVANCED_ISO_SPECS;
 
   readonly bypass: boolean;
   readonly preampDb: number;
@@ -25,6 +44,7 @@ export class EqProfileModel {
   readonly mode: EqMode;
   readonly activePresetId: string | null;
   readonly bands: readonly EqBandModel[];
+  readonly epicenter: EpicenterDto;
 
   constructor(dto: DspStateDto) {
     this.bypass = Boolean(dto.bypass);
@@ -36,9 +56,11 @@ export class EqProfileModel {
     this.limiterEnabled = Boolean(dto.limiterEnabled);
     this.mode = dto.mode;
     this.activePresetId = dto.activePresetId ?? null;
-    this.bands = dto.bands
+    const rawBands = dto.mode === 'advanced' ? upgradeLegacyAdvancedBands(dto.bands) : dto.bands;
+    this.bands = rawBands
       .slice(0, EqProfileModel.MAX_EXPERT_BANDS)
       .map((band) => EqBandModel.fromDto(band));
+    this.epicenter = EpicenterModel.normalize(dto.epicenter);
   }
 
   static createDefault(mode: EqMode = 'advanced'): EqProfileModel {
@@ -50,6 +72,7 @@ export class EqProfileModel {
       mode,
       activePresetId: 'factory-flat',
       bands: createDefaultBandsForMode(mode).map((b) => b.toDto()),
+      epicenter: EpicenterModel.normalize(),
     });
   }
 
@@ -61,17 +84,55 @@ export class EqProfileModel {
     return createDefaultBandsForMode(mode);
   }
 
+  getAuxPassFilter(kind: AuxPassFilterKind): EqBandModel {
+    const id = getAuxPassFilterId(kind);
+    return this.bands.find((band) => band.id === id) ?? createDefaultAuxPassFilter(kind);
+  }
+
+  setAuxPassFilter(kind: AuxPassFilterKind, patch: AuxPassFilterPatch): EqProfileModel {
+    const id = getAuxPassFilterId(kind);
+    let updated = this.getAuxPassFilter(kind).withFilterType(kind);
+
+    if (patch.enabled !== undefined) updated = updated.withEnabled(patch.enabled);
+    if (patch.frequencyHz !== undefined) updated = updated.withFrequency(patch.frequencyHz);
+    if (patch.qFactor !== undefined) updated = updated.withQ(patch.qFactor);
+
+    const existingIdx = this.bands.findIndex((band) => band.id === id);
+    let nextBands: EqBandModel[];
+    if (existingIdx >= 0) {
+      nextBands = this.bands.map((band, idx) => (idx === existingIdx ? updated : band));
+    } else if (this.bands.length < EqProfileModel.MAX_EXPERT_BANDS) {
+      nextBands = [...this.bands, updated];
+    } else {
+      return this;
+    }
+
+    return new EqProfileModel({
+      ...this.toDto(),
+      activePresetId: null,
+      bands: nextBands.map((b) => b.toDto()),
+    });
+  }
+
+  withEpicenter(patch: Partial<EpicenterDto>): EqProfileModel {
+    return new EqProfileModel({
+      ...this.toDto(),
+      epicenter: EpicenterModel.patch(this.epicenter, patch),
+    });
+  }
+
   switchMode(newMode: EqMode, calculator = new FrequencyResponseCalculator()): EqProfileModel {
     if (newMode === this.mode) {
       return this;
     }
 
-    const currentDtos = this.bands.map((b) => b.toDto());
+    const activeAuxBands = this.bands.filter((b) => isAuxPassFilterBand(b) && b.enabled);
 
     if (newMode === 'expert') {
+      const carryOver = this.bands.filter((b) => !isAuxPassFilterBand(b) || b.enabled);
       const seededBands =
-        this.bands.length > 0
-          ? this.bands.map((b, idx) => b.clone(`exp-${idx + 1}`))
+        carryOver.length > 0
+          ? carryOver.map((b, idx) => b.clone(`exp-${idx + 1}`))
           : createDefaultBandsForMode('expert');
       return new EqProfileModel({
         ...this.toDto(),
@@ -81,8 +142,9 @@ export class EqProfileModel {
       });
     }
 
+    const primaryDtos = this.bands.filter((b) => !isAuxPassFilterBand(b)).map((b) => b.toDto());
     const templateBands = createDefaultBandsForMode(newMode).map((band) => {
-      const sampledDb = calculator.evaluateCompositeMagnitudeDb(currentDtos, band.frequencyHz);
+      const sampledDb = calculator.evaluateCompositeMagnitudeDb(primaryDtos, band.frequencyHz);
       return band.withGain(AudioMath.round(AudioMath.clamp(sampledDb, -18, 18), 1));
     });
 
@@ -90,7 +152,7 @@ export class EqProfileModel {
       ...this.toDto(),
       mode: newMode,
       activePresetId: null,
-      bands: templateBands.map((b) => b.toDto()),
+      bands: [...templateBands, ...activeAuxBands].map((b) => b.toDto()),
     });
   }
 
@@ -160,10 +222,13 @@ export class EqProfileModel {
   }
 
   resetBands(): EqProfileModel {
+    const resetList = this.bands
+      .filter((band) => !isAuxPassFilterBand(band))
+      .map((band) => band.resetGain().toDto());
     return new EqProfileModel({
       ...this.toDto(),
       activePresetId: 'factory-flat',
-      bands: this.bands.map((band) => band.resetGain().toDto()),
+      bands: resetList,
     });
   }
 
@@ -195,6 +260,7 @@ export class EqProfileModel {
       mode: this.mode,
       activePresetId: this.activePresetId,
       bands: this.bands.map((b) => b.toDto()),
+      epicenter: { ...this.epicenter },
     };
   }
 }

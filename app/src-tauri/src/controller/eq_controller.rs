@@ -19,7 +19,7 @@ pub struct EqController {
 }
 
 impl EqController {
-    /// Constructs a controller with explicit dependency injection for all collaborators.
+    /// Constructs a controller with explicit dependency injection and default flat DSP state.
     pub fn new(
         device_provider: Arc<dyn AudioDeviceProvider>,
         session_mixer: Arc<dyn AppSessionMixer>,
@@ -27,8 +27,27 @@ impl EqController {
         dsp_bridge: Arc<dyn DspBridge>,
         preset_repository: Arc<dyn PresetRepository>,
     ) -> Self {
-        let initial_state = DspStateDto::default();
-        let _ = dsp_bridge.publish_state(&initial_state);
+        Self::with_initial_state(
+            device_provider,
+            session_mixer,
+            endpoint_volume,
+            dsp_bridge,
+            preset_repository,
+            DspStateDto::default(),
+        )
+    }
+
+    /// Constructs a controller seeded with a previously persisted `DspStateDto`.
+    pub fn with_initial_state(
+        device_provider: Arc<dyn AudioDeviceProvider>,
+        session_mixer: Arc<dyn AppSessionMixer>,
+        endpoint_volume: Arc<dyn EndpointVolumeController>,
+        dsp_bridge: Arc<dyn DspBridge>,
+        preset_repository: Arc<dyn PresetRepository>,
+        initial_state: DspStateDto,
+    ) -> Self {
+        let sanitized = initial_state.sanitized();
+        let _ = dsp_bridge.publish_state(&sanitized);
 
         Self {
             device_provider,
@@ -36,7 +55,7 @@ impl EqController {
             endpoint_volume,
             dsp_bridge,
             preset_repository,
-            current_dsp_state: RwLock::new(initial_state),
+            current_dsp_state: RwLock::new(sanitized),
         }
     }
 
@@ -127,6 +146,7 @@ impl EqController {
             mode: matched.mode,
             active_preset_id: Some(matched.id),
             bands: matched.bands,
+            epicenter: current.epicenter,
         }
         .sanitized();
 

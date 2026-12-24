@@ -1,6 +1,6 @@
 use crate::domain::models::{
-    ChannelMask, DspStateDto, EqBandDto, EqMode, FilterType, PresetCategory, PresetDto,
-    DEFAULT_LIMITER_CEILING_DB,
+    ChannelMask, DspStateDto, EpicenterDto, EqBandDto, EqMode, FilterType, PresetCategory,
+    PresetDto, DEFAULT_LIMITER_CEILING_DB,
 };
 
 /// ISO 10-band graphic EQ center frequencies in Hz.
@@ -23,10 +23,14 @@ pub fn default_basic_state() -> DspStateDto {
             make_band("basic-mids", 1_000.0, 0.0, 1.0, FilterType::Peaking),
             make_band("basic-treble", 8_000.0, 0.0, 0.71, FilterType::HighShelf),
         ],
+        epicenter: EpicenterDto::default(),
     }
 }
 
-/// Builds a flat 10-band ISO Advanced mode DSP state.
+/// Builds a flat, ripple-free 10-band ISO Advanced mode DSP state:
+/// - Band 1 (32 Hz): LowShelf Q=0.71
+/// - Bands 2..9 (64..8000 Hz): Peaking Q=0.92
+/// - Band 10 (16000 Hz): HighShelf Q=0.71
 pub fn default_advanced_state() -> DspStateDto {
     DspStateDto {
         bypass: false,
@@ -37,10 +41,11 @@ pub fn default_advanced_state() -> DspStateDto {
         mode: EqMode::Advanced,
         active_preset_id: Some("factory-flat".to_string()),
         bands: build_ten_bands([0.0; 10]),
+        epicenter: EpicenterDto::default(),
     }
 }
 
-/// Builds a default Expert parametric DSP state seeded with 10 ISO bands.
+/// Builds a default Expert parametric DSP state seeded with 10 smooth ISO bands.
 pub fn default_expert_state() -> DspStateDto {
     DspStateDto {
         bypass: false,
@@ -51,6 +56,7 @@ pub fn default_expert_state() -> DspStateDto {
         mode: EqMode::Expert,
         active_preset_id: None,
         bands: build_ten_bands([0.0; 10]),
+        epicenter: EpicenterDto::default(),
     }
 }
 
@@ -116,13 +122,12 @@ fn build_ten_bands(gains: [f32; 10]) -> Vec<EqBandDto> {
         .zip(gains.iter())
         .enumerate()
         .map(|(index, (&freq, &gain))| {
-            make_band(
-                &format!("band-{}", index + 1),
-                freq,
-                gain,
-                1.41,
-                FilterType::Peaking,
-            )
+            let (filter_type, q_factor) = match index {
+                0 => (FilterType::LowShelf, 0.71),
+                9 => (FilterType::HighShelf, 0.71),
+                _ => (FilterType::Peaking, 0.92),
+            };
+            make_band(&format!("band-{}", index + 1), freq, gain, q_factor, filter_type)
         })
         .collect()
 }
@@ -154,5 +159,29 @@ fn make_band(
         q_factor,
         channel_mask: ChannelMask::Both,
         enabled: true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_advanced_state_uses_smooth_ripple_free_iso_topology() {
+        let state = default_advanced_state();
+        assert_eq!(state.bands.len(), 10);
+
+        assert_eq!(state.bands[0].frequency_hz, 32.0);
+        assert_eq!(state.bands[0].filter_type, FilterType::LowShelf);
+        assert_eq!(state.bands[0].q_factor, 0.71);
+
+        for band in &state.bands[1..9] {
+            assert_eq!(band.filter_type, FilterType::Peaking);
+            assert_eq!(band.q_factor, 0.92);
+        }
+
+        assert_eq!(state.bands[9].frequency_hz, 16_000.0);
+        assert_eq!(state.bands[9].filter_type, FilterType::HighShelf);
+        assert_eq!(state.bands[9].q_factor, 0.71);
     }
 }

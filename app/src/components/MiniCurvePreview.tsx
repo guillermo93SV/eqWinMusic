@@ -57,7 +57,6 @@ export function MiniCurvePreview({
     );
 
     let frameId = 0;
-    let lastTime = performance.now();
     let lastMeterSync = 0;
 
     const draw = (now: number) => {
@@ -74,13 +73,7 @@ export function MiniCurvePreview({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       renderer.setSize(width, height);
 
-      const deltaSec = (now - lastTime) / 1000;
-      lastTime = now;
-      const snapshot = spectrumController.sampleForRender(
-        deltaSec,
-        bandsRef.current,
-        bypassRef.current,
-      );
+      const snapshot = spectrumController.tickAt(now, bandsRef.current, bypassRef.current);
 
       renderer.render(ctx, {
         bands: bandsRef.current,

@@ -1,14 +1,21 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
+use std::time::Instant;
 
-use crate::audio::capture_provider::{
-    is_virtual_cable_render_name, CaptureDeviceProvider,
-};
+use crate::audio::capture_provider::{is_virtual_cable_render_name, CaptureDeviceProvider};
 use crate::audio::device_provider::AudioDeviceProvider;
+use crate::audio::policy_config::DefaultEndpointPolicy;
 use crate::audio::spectrum_service::LiveSpectrumService;
 use crate::domain::error::{EqWinError, EqWinResult};
 use crate::domain::models::{AudioDeviceDto, CaptureDeviceDto, DspStateDto, EngineStatusDto};
+
+/// Tauri event emitted whenever pass-through routing, idle standby, or reconnect status changes.
+pub const ENGINE_STATUS_CHANGED_EVENT: &str = "eqwin://engine-status-changed";
+
+const POLICY_SUPPRESSION_WINDOW_MS: u64 = 800;
+
+type StatusEmitterFn = Arc<dyn Fn(EngineStatusDto) + Send + Sync>;
 
 struct ActiveWorker {
     running: Arc<AtomicBool>,
@@ -26,14 +33,23 @@ impl ActiveWorker {
 
 /// Real-time eqMac-style WASAPI pass-through engine:
 /// `Virtual Cable Capture -> RealtimeDspEngine -> Physical Render Endpoint (e.g. HT-S40R)`.
+///
+/// Manages automatic Windows default endpoint switching (preserving `eCommunications`),
+/// Bluetooth idle-silence standby, sleep/wake auto-reconnect, and guaranteed exit restoration.
 pub struct WasapiPassthroughEngine {
     device_provider: Arc<dyn AudioDeviceProvider>,
     capture_provider: Arc<dyn CaptureDeviceProvider>,
     spectrum_service: Arc<LiveSpectrumService>,
+    endpoint_policy: Arc<dyn DefaultEndpointPolicy>,
     desired_dsp_state: Arc<RwLock<DspStateDto>>,
     dsp_state_version: Arc<AtomicU64>,
     limiter_gr_bits: Arc<AtomicU32>,
+    idle_standby: Arc<AtomicBool>,
     status: Arc<RwLock<EngineStatusDto>>,
+    last_physical_render_id: Arc<RwLock<Option<String>>>,
+    status_emitter: Arc<RwLock<Option<StatusEmitterFn>>>,
+    monotonic_epoch: Instant,
+    suppress_default_change_until_ms: AtomicU64,
     worker: Mutex<Option<ActiveWorker>>,
 }
 
@@ -42,17 +58,47 @@ impl WasapiPassthroughEngine {
         device_provider: Arc<dyn AudioDeviceProvider>,
         capture_provider: Arc<dyn CaptureDeviceProvider>,
         spectrum_service: Arc<LiveSpectrumService>,
+        endpoint_policy: Arc<dyn DefaultEndpointPolicy>,
     ) -> Self {
         Self {
             device_provider,
             capture_provider,
             spectrum_service,
+            endpoint_policy,
             desired_dsp_state: Arc::new(RwLock::new(DspStateDto::default())),
             dsp_state_version: Arc::new(AtomicU64::new(1)),
             limiter_gr_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
+            idle_standby: Arc::new(AtomicBool::new(false)),
             status: Arc::new(RwLock::new(EngineStatusDto::default())),
+            last_physical_render_id: Arc::new(RwLock::new(None)),
+            status_emitter: Arc::new(RwLock::new(None)),
+            monotonic_epoch: Instant::now(),
+            suppress_default_change_until_ms: AtomicU64::new(0),
             worker: Mutex::new(None),
         }
+    }
+
+    /// Attaches a status event publisher (typically emitting `"eqwin://engine-status-changed"`).
+    pub fn attach_status_emitter<F>(&self, emitter: F)
+    where
+        F: Fn(EngineStatusDto) + Send + Sync + 'static,
+    {
+        if let Ok(mut guard) = self.status_emitter.write() {
+            *guard = Some(Arc::new(emitter));
+        }
+    }
+
+    /// Returns `true` during the short window after eqWinMusic itself changed the Windows default
+    /// playback endpoint, preventing feedback loops in `WasapiDeviceWatcher`.
+    pub fn is_policy_switch_suppressed(&self) -> bool {
+        let now_ms = self.monotonic_epoch.elapsed().as_millis() as u64;
+        now_ms < self.suppress_default_change_until_ms.load(Ordering::Acquire)
+    }
+
+    fn suppress_policy_notifications(&self, duration_ms: u64) {
+        let now_ms = self.monotonic_epoch.elapsed().as_millis() as u64;
+        self.suppress_default_change_until_ms
+            .store(now_ms.saturating_add(duration_ms), Ordering::Release);
     }
 
     /// Updates the live DSP parameters consumed lock-free by the high-priority audio thread.
@@ -63,7 +109,7 @@ impl WasapiPassthroughEngine {
         }
     }
 
-    /// Returns a live snapshot of engine routing, sample rate, limiter gain reduction, and errors.
+    /// Returns a live snapshot of engine routing, sample rate, limiter gain reduction, idle standby, and errors.
     pub fn status(&self) -> EngineStatusDto {
         let mut dto = self
             .status
@@ -75,16 +121,22 @@ impl WasapiPassthroughEngine {
         } else {
             0.0
         };
+        dto.idle_standby = if dto.active {
+            self.idle_standby.load(Ordering::Acquire)
+        } else {
+            false
+        };
         dto
     }
 
-    /// Starts real-time pass-through from a virtual cable capture endpoint to a physical speaker/headphone.
+    /// Starts real-time pass-through from a virtual cable capture endpoint to a physical output
+    /// and automatically switches Windows default playback (`eConsole` + `eMultimedia`) to the virtual cable.
     pub fn start(
         &self,
         capture_device_id: Option<String>,
         render_device_id: Option<String>,
     ) -> EqWinResult<EngineStatusDto> {
-        let _ = self.stop();
+        self.stop_worker_only();
 
         let capture_dev = self.resolve_capture_device(capture_device_id.as_deref())?;
         let render_dev = self.resolve_render_device(render_device_id.as_deref())?;
@@ -104,8 +156,12 @@ impl WasapiPassthroughEngine {
         let dsp_state = Arc::clone(&self.desired_dsp_state);
         let dsp_version = Arc::clone(&self.dsp_state_version);
         let limiter_gr = Arc::clone(&self.limiter_gr_bits);
+        let idle_flag = Arc::clone(&self.idle_standby);
         let status_ref = Arc::clone(&self.status);
+        let last_phys_ref = Arc::clone(&self.last_physical_render_id);
+        let emitter_ref = Arc::clone(&self.status_emitter);
         let spectrum_ref = Arc::clone(&self.spectrum_service);
+        let device_provider_ref = Arc::clone(&self.device_provider);
 
         let cap_clone = capture_dev.clone();
         let ren_clone = render_dev.clone();
@@ -119,11 +175,15 @@ impl WasapiPassthroughEngine {
                 win_passthrough::run_audio_thread(
                     cap_clone,
                     ren_clone,
+                    device_provider_ref,
                     run_flag,
                     dsp_state,
                     dsp_version,
                     limiter_gr,
+                    idle_flag,
                     status_ref,
+                    last_phys_ref,
+                    emitter_ref,
                     spectrum_ref,
                     init_tx,
                 );
@@ -133,11 +193,15 @@ impl WasapiPassthroughEngine {
                     let _ = (
                         cap_clone,
                         ren_clone,
+                        device_provider_ref,
                         run_flag,
                         dsp_state,
                         dsp_version,
                         limiter_gr,
+                        idle_flag,
                         status_ref,
+                        last_phys_ref,
+                        emitter_ref,
                         spectrum_ref,
                     );
                     let _ = init_tx.send(Err(EqWinError::AudioBackend(
@@ -151,6 +215,11 @@ impl WasapiPassthroughEngine {
 
         match init_rx.recv() {
             Ok(Ok(sample_rate_hz)) => {
+                if let Ok(mut phys_guard) = self.last_physical_render_id.write() {
+                    *phys_guard = Some(render_dev.id.clone());
+                }
+                self.idle_standby.store(false, Ordering::Release);
+
                 let active_status = EngineStatusDto {
                     active: true,
                     mode: "passthrough".to_string(),
@@ -160,6 +229,7 @@ impl WasapiPassthroughEngine {
                     render_device_name: Some(render_dev.name),
                     sample_rate_hz,
                     limiter_gain_reduction_db: 0.0,
+                    idle_standby: false,
                     last_error: None,
                 };
                 if let Ok(mut guard) = self.status.write() {
@@ -171,6 +241,10 @@ impl WasapiPassthroughEngine {
                         join_handle: Some(join_handle),
                     });
                 }
+
+                // Route Windows default playback (eConsole + eMultimedia) into the virtual cable.
+                self.switch_windows_default_to_virtual_cable();
+                self.emit_status(active_status.clone());
                 Ok(active_status)
             }
             Ok(Err(err)) => {
@@ -191,27 +265,53 @@ impl WasapiPassthroughEngine {
         }
     }
 
-    /// Stops the real-time pass-through worker cleanly and returns standby status.
-    pub fn stop(&self) -> EngineStatusDto {
-        if let Ok(mut worker_guard) = self.worker.lock() {
-            if let Some(mut worker) = worker_guard.take() {
-                worker.stop_and_join();
-            }
+    /// Hot-switches the active physical output render endpoint while preserving the virtual cable
+    /// capture stream and Windows default routing.
+    pub fn switch_render_device(&self, render_device_id: &str) -> EqWinResult<EngineStatusDto> {
+        let target = self.resolve_render_device(Some(render_device_id))?;
+        if is_virtual_cable_render_name(&target.name) {
+            return Err(EqWinError::Validation(format!(
+                "Refused to switch render output to virtual cable '{}'",
+                target.name
+            )));
         }
 
-        self.limiter_gr_bits
-            .store(0.0f32.to_bits(), Ordering::Relaxed);
+        let current_capture_id = self
+            .status
+            .read()
+            .ok()
+            .and_then(|s| s.capture_device_id.clone());
+
+        self.start(current_capture_id, Some(target.id))
+    }
+
+    /// Stops the real-time pass-through worker cleanly AND restores the last active physical
+    /// speaker/headphone endpoint as Windows default (`eConsole` + `eMultimedia`).
+    pub fn stop(&self) -> EngineStatusDto {
+        self.stop_worker_only();
+
+        let physical_to_restore = self
+            .last_physical_render_id
+            .write()
+            .ok()
+            .and_then(|mut guard| guard.take());
+
+        if let Some(phys_id) = physical_to_restore {
+            self.suppress_policy_notifications(POLICY_SUPPRESSION_WINDOW_MS);
+            let _ = self.endpoint_policy.set_default_playback_device(&phys_id);
+        }
 
         let standby = EngineStatusDto::default();
         if let Ok(mut status_guard) = self.status.write() {
             *status_guard = standby.clone();
         }
+        self.emit_status(standby.clone());
         standby
     }
 
-    /// Auto-starts pass-through only if BOTH a virtual cable capture endpoint and a physical
-    /// render endpoint are present; records any error in `lastError` without throwing.
-    pub fn try_autostart(&self) {
+    /// Auto-starts pass-through if BOTH a virtual cable capture endpoint and a physical output exist,
+    /// preferring `preferred_render_id` when still active and physical.
+    pub fn try_autostart_with_preferred(&self, preferred_render_id: Option<&str>) {
         let has_virtual = self
             .capture_provider
             .list_capture_devices()
@@ -221,17 +321,56 @@ impl WasapiPassthroughEngine {
             return;
         }
 
-        let has_physical = self
-            .device_provider
-            .list_output_devices()
-            .map(|devs| devs.iter().any(|d| !is_virtual_cable_render_name(&d.name)))
-            .unwrap_or(false);
-        if !has_physical {
+        let Ok(outputs) = self.device_provider.list_output_devices() else {
+            return;
+        };
+
+        let physical_outputs: Vec<&AudioDeviceDto> = outputs
+            .iter()
+            .filter(|d| !is_virtual_cable_render_name(&d.name))
+            .collect();
+        if physical_outputs.is_empty() {
             return;
         }
 
-        if let Err(err) = self.start(None, None) {
+        let chosen_render_id = preferred_render_id
+            .filter(|id| !id.trim().is_empty())
+            .and_then(|pref| physical_outputs.iter().find(|d| d.id == pref))
+            .map(|d| d.id.clone());
+
+        if let Err(err) = self.start(None, chosen_render_id) {
             self.record_error(&err.to_string());
+        }
+    }
+
+    /// Convenience wrapper delegating to `try_autostart_with_preferred(None)`.
+    pub fn try_autostart(&self) {
+        self.try_autostart_with_preferred(None);
+    }
+
+    fn stop_worker_only(&self) {
+        if let Ok(mut worker_guard) = self.worker.lock() {
+            if let Some(mut worker) = worker_guard.take() {
+                worker.stop_and_join();
+            }
+        }
+        self.limiter_gr_bits
+            .store(0.0f32.to_bits(), Ordering::Relaxed);
+        self.idle_standby.store(false, Ordering::Release);
+    }
+
+    fn switch_windows_default_to_virtual_cable(&self) {
+        let Ok(outputs) = self.device_provider.list_output_devices() else {
+            return;
+        };
+        if let Some(virtual_render) = outputs
+            .into_iter()
+            .find(|d| is_virtual_cable_render_name(&d.name))
+        {
+            self.suppress_policy_notifications(POLICY_SUPPRESSION_WINDOW_MS);
+            let _ = self
+                .endpoint_policy
+                .set_default_playback_device(&virtual_render.id);
         }
     }
 
@@ -241,10 +380,9 @@ impl WasapiPassthroughEngine {
     ) -> EqWinResult<CaptureDeviceDto> {
         let devices = self.capture_provider.list_capture_devices()?;
         if let Some(id) = requested_id.filter(|s| !s.trim().is_empty()) {
-            return devices
-                .into_iter()
-                .find(|d| d.id == id)
-                .ok_or_else(|| EqWinError::DeviceNotFound(format!("Capture device '{id}' not found")));
+            return devices.into_iter().find(|d| d.id == id).ok_or_else(|| {
+                EqWinError::DeviceNotFound(format!("Capture device '{id}' not found"))
+            });
         }
 
         devices
@@ -260,10 +398,9 @@ impl WasapiPassthroughEngine {
     fn resolve_render_device(&self, requested_id: Option<&str>) -> EqWinResult<AudioDeviceDto> {
         let devices = self.device_provider.list_output_devices()?;
         if let Some(id) = requested_id.filter(|s| !s.trim().is_empty()) {
-            return devices
-                .into_iter()
-                .find(|d| d.id == id)
-                .ok_or_else(|| EqWinError::DeviceNotFound(format!("Output device '{id}' not found")));
+            return devices.into_iter().find(|d| d.id == id).ok_or_else(|| {
+                EqWinError::DeviceNotFound(format!("Output device '{id}' not found"))
+            });
         }
 
         // Prefer default device if it is physical; otherwise pick the first physical output (e.g. HT-S40R)
@@ -285,10 +422,25 @@ impl WasapiPassthroughEngine {
     }
 
     fn record_error(&self, message: &str) {
-        if let Ok(mut guard) = self.status.write() {
+        let snapshot = if let Ok(mut guard) = self.status.write() {
             guard.active = false;
             guard.mode = "standby".to_string();
+            guard.idle_standby = false;
             guard.last_error = Some(message.to_string());
+            Some(guard.clone())
+        } else {
+            None
+        };
+        if let Some(dto) = snapshot {
+            self.emit_status(dto);
+        }
+    }
+
+    fn emit_status(&self, status: EngineStatusDto) {
+        if let Ok(guard) = self.status_emitter.read() {
+            if let Some(cb) = guard.as_ref() {
+                cb(status);
+            }
         }
     }
 }
@@ -326,11 +478,16 @@ mod win_passthrough {
         GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
     };
 
+    use crate::audio::capture_provider::is_virtual_cable_render_name;
     use crate::audio::com_guard::ComApartmentGuard;
+    use crate::audio::device_provider::AudioDeviceProvider;
+    use crate::audio::passthrough_engine::StatusEmitterFn;
     use crate::audio::spectrum_service::LiveSpectrumService;
     use crate::domain::error::{EqWinError, EqWinResult};
     use crate::domain::models::{AudioDeviceDto, CaptureDeviceDto, DspStateDto, EngineStatusDto};
-    use crate::dsp::{LinearResampler, RealtimeDspEngine};
+    use crate::dsp::{CubicHermiteResampler, IdleSilenceDetector, RealtimeDspEngine, SilenceState};
+
+    const BACKOFF_SCHEDULE_MS: [u64; 4] = [250, 500, 1_000, 2_000];
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum SampleFormat {
@@ -364,12 +521,16 @@ mod win_passthrough {
     #[allow(clippy::too_many_arguments)]
     pub fn run_audio_thread(
         capture_dev: CaptureDeviceDto,
-        render_dev: AudioDeviceDto,
+        initial_render_dev: AudioDeviceDto,
+        device_provider: Arc<dyn AudioDeviceProvider>,
         running: Arc<AtomicBool>,
         desired_dsp_state: Arc<RwLock<DspStateDto>>,
         dsp_state_version: Arc<AtomicU64>,
         limiter_gr_bits: Arc<AtomicU32>,
+        idle_standby_flag: Arc<AtomicBool>,
         status_ref: Arc<RwLock<EngineStatusDto>>,
+        last_phys_ref: Arc<RwLock<Option<String>>>,
+        emitter_ref: Arc<RwLock<Option<StatusEmitterFn>>>,
         spectrum_service: Arc<LiveSpectrumService>,
         init_tx: mpsc::SyncSender<EqWinResult<u32>>,
     ) {
@@ -381,20 +542,114 @@ mod win_passthrough {
             }
         };
 
-        // Elevate audio thread to TIME_CRITICAL for glitch-free Bluetooth/WASAPI streaming
+        // Elevate audio thread to TIME_CRITICAL for glitch-free Bluetooth/WASAPI streaming.
         let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
 
-        let streams = match open_streams(&capture_dev.id, &render_dev.id) {
-            Ok(s) => s,
-            Err(err) => {
-                let _ = init_tx.send(Err(err));
-                return;
-            }
-        };
+        let mut init_tx = Some(init_tx);
+        let mut active_render_dev = initial_render_dev;
+        let mut backoff_idx = 0usize;
 
+        // Outer reconnect loop handles sleep/wake, Bluetooth power-off, and Audiosrv restarts.
+        while running.load(Ordering::Acquire) {
+            let is_reconnect = init_tx.is_none();
+
+            if is_reconnect {
+                if let Some(resolved) =
+                    resolve_available_physical_render(&device_provider, &active_render_dev)
+                {
+                    active_render_dev = resolved;
+                }
+            }
+
+            let streams = match open_streams(&capture_dev.id, &active_render_dev.id) {
+                Ok(s) => {
+                    backoff_idx = 0;
+                    if let Some(tx) = init_tx.take() {
+                        let _ = tx.send(Ok(s.render_fmt.sample_rate));
+                    } else {
+                        publish_reconnected_status(
+                            &capture_dev,
+                            &active_render_dev,
+                            s.render_fmt.sample_rate,
+                            &idle_standby_flag,
+                            &status_ref,
+                            &last_phys_ref,
+                            &emitter_ref,
+                        );
+                    }
+                    s
+                }
+                Err(err) => {
+                    if let Some(tx) = init_tx.take() {
+                        let _ = tx.send(Err(err));
+                        return;
+                    }
+                    mark_stream_error(
+                        &status_ref,
+                        &limiter_gr_bits,
+                        &idle_standby_flag,
+                        &emitter_ref,
+                        err.to_string(),
+                    );
+                    let delay_ms = BACKOFF_SCHEDULE_MS[backoff_idx.min(BACKOFF_SCHEDULE_MS.len() - 1)];
+                    backoff_idx = (backoff_idx + 1).min(BACKOFF_SCHEDULE_MS.len() - 1);
+                    if !sleep_interruptible(&running, delay_ms) {
+                        break;
+                    }
+                    continue;
+                }
+            };
+
+            let stream_err = run_streaming_loop(
+                &streams,
+                &running,
+                &desired_dsp_state,
+                &dsp_state_version,
+                &limiter_gr_bits,
+                &idle_standby_flag,
+                &status_ref,
+                &emitter_ref,
+                &spectrum_service,
+            );
+
+            drop(streams);
+
+            if !running.load(Ordering::Acquire) {
+                break;
+            }
+
+            if let Err(err) = stream_err {
+                mark_stream_error(
+                    &status_ref,
+                    &limiter_gr_bits,
+                    &idle_standby_flag,
+                    &emitter_ref,
+                    err.to_string(),
+                );
+                let delay_ms = BACKOFF_SCHEDULE_MS[backoff_idx.min(BACKOFF_SCHEDULE_MS.len() - 1)];
+                backoff_idx = (backoff_idx + 1).min(BACKOFF_SCHEDULE_MS.len() - 1);
+                if !sleep_interruptible(&running, delay_ms) {
+                    break;
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_streaming_loop(
+        streams: &ActiveStreams,
+        running: &AtomicBool,
+        desired_dsp_state: &RwLock<DspStateDto>,
+        dsp_state_version: &AtomicU64,
+        limiter_gr_bits: &AtomicU32,
+        idle_standby_flag: &AtomicBool,
+        status_ref: &RwLock<EngineStatusDto>,
+        emitter_ref: &RwLock<Option<StatusEmitterFn>>,
+        spectrum_service: &LiveSpectrumService,
+    ) -> EqWinResult<()> {
+        let capture_sr = streams.capture_fmt.sample_rate;
         let render_sr = streams.render_fmt.sample_rate;
         let render_ch = streams.render_fmt.channels;
-        let _ = init_tx.send(Ok(render_sr));
 
         let mut dsp_engine = RealtimeDspEngine::new();
         dsp_engine.prepare(render_sr as f64, render_ch, 4096);
@@ -405,18 +660,17 @@ mod win_passthrough {
             local_version = dsp_state_version.load(Ordering::Acquire);
         }
 
-        let mut resampler = LinearResampler::new(
-            streams.capture_fmt.sample_rate,
-            render_sr,
-            render_ch,
-        );
+        let mut resampler = CubicHermiteResampler::new(capture_sr, render_sr, render_ch);
+        let mut silence_detector = IdleSilenceDetector::default_for_rate(capture_sr);
+        let mut render_paused = false;
 
-        // Pre-allocated reusable buffers (zero allocations in audio loop)
+        // Pre-allocated reusable buffers (zero heap allocations inside audio hot loop)
         let mut captured_interleaved = Vec::<f32>::with_capacity(4096 * render_ch);
         let mut resampled_interleaved = Vec::<f32>::with_capacity(4096 * render_ch);
         let mut mono_telemetry = Vec::<f32>::with_capacity(4096);
+        let idle_tick_frames = ((capture_sr as usize * 3) / 1000).clamp(1, 256);
+        let silent_tick_buf = vec![0.0f32; idle_tick_frames * render_ch];
 
-        // Adaptive headroom target (~45 ms cap for Bluetooth A2DP stability without latency drift)
         let max_padding_frames = ((render_sr as usize * 45) / 1000)
             .min(streams.render_buffer_frames.saturating_sub(128))
             .max(256);
@@ -431,27 +685,65 @@ mod win_passthrough {
                 }
             }
 
-            // 2. Drain all available capture packets into interleaved float32 matching render channels
+            // 2. Drain capture packets into interleaved float32 matching render channels
             captured_interleaved.clear();
-            let capture_frames = match drain_capture_packets(
+            let capture_frames = drain_capture_packets(
                 &streams.capture_reader,
                 &streams.capture_fmt,
                 render_ch,
                 &mut captured_interleaved,
-            ) {
-                Ok(n) => n,
-                Err(err) => {
-                    mark_stream_error(&status_ref, &limiter_gr_bits, err.to_string());
-                    break;
-                }
-            };
+            )?;
 
             if capture_frames == 0 {
+                // Still advance silence countdown when VB-Cable produces no packets
+                let state = silence_detector.observe_block(
+                    &silent_tick_buf,
+                    idle_tick_frames,
+                    render_ch,
+                );
+                if state == SilenceState::IdleStandby && !render_paused {
+                    enter_idle_standby(
+                        streams,
+                        limiter_gr_bits,
+                        idle_standby_flag,
+                        status_ref,
+                        emitter_ref,
+                    );
+                    render_paused = true;
+                }
                 thread::sleep(Duration::from_millis(3));
                 continue;
             }
 
-            // 3. Resample if capture sample rate differs from render sample rate (e.g. 44.1 <-> 48 kHz)
+            // 3. Bluetooth battery-saving silence gate (8s silence -> stop/reset render stream)
+            let silence_state =
+                silence_detector.observe_block(&captured_interleaved, capture_frames, render_ch);
+            if silence_state == SilenceState::IdleStandby {
+                if !render_paused {
+                    enter_idle_standby(
+                        streams,
+                        limiter_gr_bits,
+                        idle_standby_flag,
+                        status_ref,
+                        emitter_ref,
+                    );
+                    render_paused = true;
+                }
+                continue;
+            }
+
+            if render_paused {
+                wake_from_idle_standby(
+                    streams,
+                    &mut dsp_engine,
+                    idle_standby_flag,
+                    status_ref,
+                    emitter_ref,
+                )?;
+                render_paused = false;
+            }
+
+            // 4. High-fidelity Cubic Hermite resampling when sample rates differ
             let (work_buf, work_frames) = if resampler.is_passthrough() {
                 (&mut captured_interleaved, capture_frames)
             } else {
@@ -467,14 +759,14 @@ mod win_passthrough {
                 continue;
             }
 
-            // 4. Process block in-place through RealtimeDspEngine (Preamp -> EQ -> Balance -> Bass Limiter)
+            // 5. Real-time OOP DSP pipeline (Preamp -> 32-band EQ -> Balance -> Bass Limiter)
             dsp_engine.process_block(work_buf, work_frames, render_ch);
             limiter_gr_bits.store(
                 dsp_engine.limiter_gain_reduction_db().to_bits(),
                 Ordering::Relaxed,
             );
 
-            // 5. Tap post-EQ mono samples + L/R peaks into LiveSpectrumService (non-blocking)
+            // 6. Non-blocking post-EQ telemetry tap into LiveSpectrumService
             mono_telemetry.clear();
             let mut peak_l = 0.0f32;
             let mut peak_r = 0.0f32;
@@ -492,8 +784,8 @@ mod win_passthrough {
             }
             spectrum_service.push_dsp_samples(&mono_telemetry, render_sr, peak_l, peak_r);
 
-            // 6. Write processed audio to render endpoint with adaptive Bluetooth drift protection
-            if let Err(err) = write_render_frames(
+            // 7. Write processed frames to physical render endpoint with adaptive Bluetooth drift guard
+            write_render_frames(
                 &streams.render_client,
                 &streams.render_writer,
                 &streams.render_fmt,
@@ -501,11 +793,122 @@ mod win_passthrough {
                 max_padding_frames,
                 work_buf,
                 work_frames,
-            ) {
-                mark_stream_error(&status_ref, &limiter_gr_bits, err.to_string());
-                break;
-            }
+            )?;
         }
+
+        Ok(())
+    }
+
+    fn enter_idle_standby(
+        streams: &ActiveStreams,
+        limiter_gr_bits: &AtomicU32,
+        idle_standby_flag: &AtomicBool,
+        status_ref: &RwLock<EngineStatusDto>,
+        emitter_ref: &RwLock<Option<StatusEmitterFn>>,
+    ) {
+        let _ = unsafe { streams.render_client.Stop() };
+        let _ = unsafe { streams.render_client.Reset() };
+        limiter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+        idle_standby_flag.store(true, Ordering::Release);
+
+        let snapshot = if let Ok(mut guard) = status_ref.write() {
+            guard.idle_standby = true;
+            guard.limiter_gain_reduction_db = 0.0;
+            Some(guard.clone())
+        } else {
+            None
+        };
+        if let Some(dto) = snapshot {
+            notify_emitter(emitter_ref, dto);
+        }
+    }
+
+    fn wake_from_idle_standby(
+        streams: &ActiveStreams,
+        dsp_engine: &mut RealtimeDspEngine,
+        idle_standby_flag: &AtomicBool,
+        status_ref: &RwLock<EngineStatusDto>,
+        emitter_ref: &RwLock<Option<StatusEmitterFn>>,
+    ) -> EqWinResult<()> {
+        dsp_engine.reset();
+        prefill_render_silence(
+            &streams.render_writer,
+            &streams.render_fmt,
+            streams.render_buffer_frames,
+            15, // ~15 ms clean wake headroom
+        );
+        unsafe { streams.render_client.Start() }.map_err(|err| {
+            EqWinError::AudioBackend(format!("Render Start after idle standby failed: {err}"))
+        })?;
+
+        idle_standby_flag.store(false, Ordering::Release);
+        let snapshot = if let Ok(mut guard) = status_ref.write() {
+            guard.idle_standby = false;
+            Some(guard.clone())
+        } else {
+            None
+        };
+        if let Some(dto) = snapshot {
+            notify_emitter(emitter_ref, dto);
+        }
+        Ok(())
+    }
+
+    fn resolve_available_physical_render(
+        device_provider: &Arc<dyn AudioDeviceProvider>,
+        current: &AudioDeviceDto,
+    ) -> Option<AudioDeviceDto> {
+        let devices = device_provider.list_output_devices().ok()?;
+        if let Some(still_present) = devices.iter().find(|d| d.id == current.id) {
+            return Some(still_present.clone());
+        }
+        devices
+            .into_iter()
+            .find(|d| !is_virtual_cable_render_name(&d.name))
+    }
+
+    fn publish_reconnected_status(
+        capture_dev: &CaptureDeviceDto,
+        render_dev: &AudioDeviceDto,
+        sample_rate_hz: u32,
+        idle_standby_flag: &AtomicBool,
+        status_ref: &RwLock<EngineStatusDto>,
+        last_phys_ref: &RwLock<Option<String>>,
+        emitter_ref: &RwLock<Option<StatusEmitterFn>>,
+    ) {
+        idle_standby_flag.store(false, Ordering::Release);
+        if let Ok(mut phys_guard) = last_phys_ref.write() {
+            *phys_guard = Some(render_dev.id.clone());
+        }
+        let dto = EngineStatusDto {
+            active: true,
+            mode: "passthrough".to_string(),
+            capture_device_id: Some(capture_dev.id.clone()),
+            capture_device_name: Some(capture_dev.name.clone()),
+            render_device_id: Some(render_dev.id.clone()),
+            render_device_name: Some(render_dev.name.clone()),
+            sample_rate_hz,
+            limiter_gain_reduction_db: 0.0,
+            idle_standby: false,
+            last_error: None,
+        };
+        if let Ok(mut guard) = status_ref.write() {
+            *guard = dto.clone();
+        }
+        notify_emitter(emitter_ref, dto);
+    }
+
+    fn sleep_interruptible(running: &AtomicBool, total_ms: u64) -> bool {
+        let mut remaining = total_ms;
+        while remaining > 0 {
+            if !running.load(Ordering::Acquire) {
+                return false;
+            }
+            let step = remaining.min(50);
+            thread::sleep(Duration::from_millis(step));
+            remaining -= step;
+        }
+        running.load(Ordering::Acquire)
     }
 
     fn open_streams(capture_id: &str, render_id: &str) -> EqWinResult<ActiveStreams> {
@@ -584,20 +987,7 @@ mod win_passthrough {
                 EqWinError::AudioBackend(format!("IAudioRenderClient failed: {err}"))
             })?;
 
-        // Pre-fill ~20 ms of silence to give Bluetooth render headroom on startup
-        let prefill = ((render_fmt.sample_rate as usize) / 50).min(render_buffer_frames / 2);
-        if prefill > 0 {
-            if let Ok(ptr) = unsafe { render_writer.GetBuffer(prefill as u32) } {
-                let bytes_per_sample = match render_fmt.encoding {
-                    SampleFormat::Float32 => 4,
-                    SampleFormat::Pcm16 => 2,
-                };
-                unsafe {
-                    std::ptr::write_bytes(ptr, 0, prefill * render_fmt.channels * bytes_per_sample);
-                    let _ = render_writer.ReleaseBuffer(prefill as u32, 0);
-                }
-            }
-        }
+        prefill_render_silence(&render_writer, &render_fmt, render_buffer_frames, 20);
 
         unsafe { capture_client.Start() }.map_err(|err| {
             EqWinError::AudioBackend(format!("Capture Start failed: {err}"))
@@ -616,6 +1006,29 @@ mod win_passthrough {
             render_fmt,
             render_buffer_frames,
         })
+    }
+
+    fn prefill_render_silence(
+        render_writer: &IAudioRenderClient,
+        render_fmt: &StreamFormat,
+        render_buffer_frames: usize,
+        duration_ms: usize,
+    ) {
+        let prefill =
+            ((render_fmt.sample_rate as usize * duration_ms) / 1000).min(render_buffer_frames / 2);
+        if prefill == 0 {
+            return;
+        }
+        if let Ok(ptr) = unsafe { render_writer.GetBuffer(prefill as u32) } {
+            let bytes_per_sample = match render_fmt.encoding {
+                SampleFormat::Float32 => 4,
+                SampleFormat::Pcm16 => 2,
+            };
+            unsafe {
+                std::ptr::write_bytes(ptr, 0, prefill * render_fmt.channels * bytes_per_sample);
+                let _ = render_writer.ReleaseBuffer(prefill as u32, 0);
+            }
+        }
     }
 
     fn drain_capture_packets(
@@ -643,7 +1056,6 @@ mod win_passthrough {
             let count = frames as usize;
             let is_silent = (flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32)) != 0;
 
-            // Cap single tick accumulation to prevent runaway growth under stall
             if total_frames + count <= 4096 {
                 if is_silent || data_ptr.is_null() {
                     out_interleaved.resize(out_interleaved.len() + count * target_channels, 0.0);
@@ -686,7 +1098,6 @@ mod win_passthrough {
             return Ok(());
         }
 
-        // If clock drift pushed Bluetooth queue above target headroom, trim oldest surplus frames
         let (start_frame, frames_to_write) = if padding > max_padding_frames {
             let trim = (padding - max_padding_frames).min(frames.saturating_sub(1));
             let remaining = frames - trim;
@@ -820,13 +1231,31 @@ mod win_passthrough {
     fn mark_stream_error(
         status_ref: &RwLock<EngineStatusDto>,
         limiter_gr_bits: &AtomicU32,
+        idle_standby_flag: &AtomicBool,
+        emitter_ref: &RwLock<Option<StatusEmitterFn>>,
         error: String,
     ) {
         limiter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
-        if let Ok(mut guard) = status_ref.write() {
+        idle_standby_flag.store(false, Ordering::Release);
+        let snapshot = if let Ok(mut guard) = status_ref.write() {
             guard.active = false;
             guard.mode = "standby".to_string();
+            guard.idle_standby = false;
             guard.last_error = Some(error);
+            Some(guard.clone())
+        } else {
+            None
+        };
+        if let Some(dto) = snapshot {
+            notify_emitter(emitter_ref, dto);
+        }
+    }
+
+    fn notify_emitter(emitter_ref: &RwLock<Option<StatusEmitterFn>>, dto: EngineStatusDto) {
+        if let Ok(guard) = emitter_ref.read() {
+            if let Some(cb) = guard.as_ref() {
+                cb(dto);
+            }
         }
     }
 
@@ -850,6 +1279,7 @@ mod win_passthrough {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::policy_config::MockEndpointPolicy;
     use crate::domain::models::DeviceType;
     use crate::ipc::InMemoryDspBridge;
 
@@ -884,11 +1314,48 @@ mod tests {
             is_virtual_cable: true,
         }]));
         let spectrum = Arc::new(LiveSpectrumService::new(Arc::new(InMemoryDspBridge::new())));
-        let engine = WasapiPassthroughEngine::new(dev_prov, cap_prov, spectrum);
+        let policy = Arc::new(MockEndpointPolicy::new());
+        let engine = WasapiPassthroughEngine::new(dev_prov, cap_prov, spectrum, policy.clone());
 
         let result = engine.start(Some("cap-cable".into()), Some("ren-cable".into()));
         assert!(matches!(result, Err(EqWinError::Validation(_))));
         assert!(!engine.status().active);
         assert!(engine.status().last_error.is_some());
+        assert!(policy.recorded_switches().is_empty());
+
+        let switch_res = engine.switch_render_device("ren-cable");
+        assert!(matches!(switch_res, Err(EqWinError::Validation(_))));
+    }
+
+    #[test]
+    fn stop_restores_last_physical_render_device_and_sets_suppression_window() {
+        let dev_prov = Arc::new(StubDeviceProvider(vec![
+            AudioDeviceDto {
+                id: "ren-cable".into(),
+                name: "CABLE Input (VB-Audio Virtual Cable)".into(),
+                is_default: true,
+                device_type: DeviceType::Unknown,
+            },
+            AudioDeviceDto {
+                id: "ren-hts40r".into(),
+                name: "Speakers (HT-S40R)".into(),
+                is_default: false,
+                device_type: DeviceType::Bluetooth,
+            },
+        ]));
+        let cap_prov = Arc::new(StubCaptureProvider(vec![]));
+        let spectrum = Arc::new(LiveSpectrumService::new(Arc::new(InMemoryDspBridge::new())));
+        let policy = Arc::new(MockEndpointPolicy::new());
+        let engine = WasapiPassthroughEngine::new(dev_prov, cap_prov, spectrum, policy.clone());
+
+        // Simulate active physical speaker remembered before exit
+        *engine.last_physical_render_id.write().unwrap() = Some("ren-hts40r".to_string());
+        assert!(!engine.is_policy_switch_suppressed());
+
+        let standby = engine.stop();
+        assert!(!standby.active);
+        assert!(!standby.idle_standby);
+        assert_eq!(policy.last_switched().as_deref(), Some("ren-hts40r"));
+        assert!(engine.is_policy_switch_suppressed());
     }
 }

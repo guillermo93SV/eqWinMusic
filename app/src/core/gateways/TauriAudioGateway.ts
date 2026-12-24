@@ -73,6 +73,18 @@ export class TauriAudioGateway implements IAudioGateway {
     return invoke<EngineStatusDto>('stop_passthrough_engine');
   }
 
+  async selectOutputDevice(deviceId: string): Promise<EngineStatusDto> {
+    return invoke<EngineStatusDto>('select_output_device', { deviceId });
+  }
+
+  async getAutostartEnabled(): Promise<boolean> {
+    return invoke<boolean>('get_autostart_enabled');
+  }
+
+  async setAutostartEnabled(enabled: boolean): Promise<boolean> {
+    return invoke<boolean>('set_autostart_enabled', { enabled });
+  }
+
   async getSpectrumFrame(): Promise<SpectrumFrameDto> {
     return invoke<SpectrumFrameDto>('get_spectrum_frame');
   }
@@ -95,6 +107,14 @@ export class TauriAudioGateway implements IAudioGateway {
     callback: (state: DspStateDto) => void,
   ): Promise<UnsubscribeFn> {
     return listen<DspStateDto>('eqwin://dsp-state-changed', (event) => {
+      callback(event.payload);
+    });
+  }
+
+  async subscribeToEngineStatusChanged(
+    callback: (status: EngineStatusDto) => void,
+  ): Promise<UnsubscribeFn> {
+    return listen<EngineStatusDto>('eqwin://engine-status-changed', (event) => {
       callback(event.payload);
     });
   }

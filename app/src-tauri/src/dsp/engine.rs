@@ -1,14 +1,16 @@
 use crate::domain::models::DspStateDto;
+use crate::dsp::epicenter::EpicenterBassStage;
 use crate::dsp::equalizer_rack::EqualizerRack;
 use crate::dsp::processor::AudioProcessor;
 use crate::dsp::smoother::ParameterSmoother;
 use crate::dsp::stages::{GainStage, StereoBalanceStage, TransparentBassLimiter};
 
 /// Real-time OOP DSP signal chain facade:
-/// `GainStage -> EqualizerRack -> StereoBalanceStage -> TransparentBassLimiter`
+/// `GainStage -> EpicenterBassStage -> EqualizerRack -> StereoBalanceStage -> TransparentBassLimiter`
 /// with click-free bypass crossfade and zero allocations in `process_block`.
 pub struct RealtimeDspEngine {
     gain_stage: GainStage,
+    epicenter: EpicenterBassStage,
     eq_rack: EqualizerRack,
     balance_stage: StereoBalanceStage,
     limiter: TransparentBassLimiter,
@@ -27,6 +29,7 @@ impl RealtimeDspEngine {
     pub fn new() -> Self {
         Self {
             gain_stage: GainStage::new(),
+            epicenter: EpicenterBassStage::new(),
             eq_rack: EqualizerRack::new(),
             balance_stage: StereoBalanceStage::new(),
             limiter: TransparentBassLimiter::new(),
@@ -39,6 +42,7 @@ impl RealtimeDspEngine {
     /// Pre-allocates scratch memory and prepares every stage for the stream format.
     pub fn prepare(&mut self, sample_rate: f64, channels: usize, max_frames: usize) {
         self.gain_stage.prepare(sample_rate, channels);
+        self.epicenter.prepare(sample_rate, channels);
         self.eq_rack.prepare(sample_rate, channels);
         self.balance_stage.prepare(sample_rate, channels);
         self.limiter.prepare(sample_rate, channels);
@@ -50,6 +54,7 @@ impl RealtimeDspEngine {
     /// Clears all internal filter and envelope states without reallocating.
     pub fn reset(&mut self) {
         self.gain_stage.reset();
+        self.epicenter.reset();
         self.eq_rack.reset();
         self.balance_stage.reset();
         self.limiter.reset();
@@ -62,6 +67,7 @@ impl RealtimeDspEngine {
         self.bypass = safe.bypass;
         self.wet_mix.set_target(if safe.bypass { 0.0 } else { 1.0 });
         self.gain_stage.set_gain_db(safe.preamp_db as f64);
+        self.epicenter.configure(&safe.epicenter);
         self.eq_rack.configure_bands(&safe.bands);
         self.balance_stage.set_balance(safe.balance as f64);
         self.limiter.set_enabled(safe.limiter_enabled);
@@ -91,6 +97,7 @@ impl RealtimeDspEngine {
         }
 
         self.gain_stage.process_block(interleaved, frames, channels);
+        self.epicenter.process_block(interleaved, frames, channels);
         self.eq_rack.process_block(interleaved, frames, channels);
         self.balance_stage
             .process_block(interleaved, frames, channels);
@@ -120,7 +127,7 @@ mod tests {
     use std::f32::consts::PI;
 
     use super::*;
-    use crate::domain::models::{ChannelMask, EqBandDto, EqMode, FilterType};
+    use crate::domain::models::{ChannelMask, EpicenterDto, EqBandDto, EqMode, FilterType};
     use crate::dsp::resampler::LinearResampler;
 
     fn generate_stereo_sine(freq_hz: f32, sample_rate: f32, frames: usize, amp: f32) -> Vec<f32> {
@@ -162,6 +169,7 @@ mod tests {
                 channel_mask: ChannelMask::Both,
                 enabled: true,
             }],
+            epicenter: EpicenterDto::default(),
         };
         engine.apply_state(&state);
 
@@ -198,6 +206,7 @@ mod tests {
             mode: EqMode::Expert,
             active_preset_id: None,
             bands: vec![],
+            epicenter: EpicenterDto::default(),
         };
         engine.apply_state(&state);
 

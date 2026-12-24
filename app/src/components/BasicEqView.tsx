@@ -2,15 +2,20 @@ import type { CSSProperties } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { AudioMath } from '../core/models/AudioMath';
 import type { EqBandDto } from '../core/models/AudioTypes';
-import { EqProfileModel } from '../core/models/EqProfileModel';
+import { isAuxPassFilterBand, type AuxPassFilterKind } from '../core/models/EqModeTemplates';
+import { EqProfileModel, type AuxPassFilterPatch } from '../core/models/EqProfileModel';
 import type { LiveSpectrumController } from '../core/services/LiveSpectrumController';
 import { MiniCurvePreview } from './MiniCurvePreview';
+import { PassFilterStrip } from './PassFilterStrip';
 
 export interface BasicEqViewProps {
   readonly bands: readonly EqBandDto[];
+  readonly hpfBand: EqBandDto;
+  readonly lpfBand: EqBandDto;
   readonly bypass: boolean;
   readonly spectrumController: LiveSpectrumController;
   readonly onChangeBandGain: (bandId: string, gainDb: number) => void;
+  readonly onUpdateAuxFilter: (kind: AuxPassFilterKind, patch: AuxPassFilterPatch) => void;
   readonly onResetAll: () => void;
 }
 
@@ -18,12 +23,15 @@ const BASIC_LABELS = ['Bass', 'Mids', 'Treble'];
 
 export function BasicEqView({
   bands,
+  hpfBand,
+  lpfBand,
   bypass,
   spectrumController,
   onChangeBandGain,
+  onUpdateAuxFilter,
   onResetAll,
 }: BasicEqViewProps) {
-  const displayBands = bands.slice(0, 3);
+  const displayBands = bands.filter((band) => !isAuxPassFilterBand(band)).slice(0, 3);
 
   return (
     <section className="hw-card bypass-dim" aria-label="Basic 3-Band Equalizer">
@@ -35,11 +43,7 @@ export function BasicEqView({
         </button>
       </div>
 
-      <MiniCurvePreview
-        bands={displayBands}
-        bypass={bypass}
-        spectrumController={spectrumController}
-      />
+      <MiniCurvePreview bands={bands} bypass={bypass} spectrumController={spectrumController} />
 
       <div className="basic-grid">
         {displayBands.map((band, index) => {
@@ -79,6 +83,12 @@ export function BasicEqView({
           );
         })}
       </div>
+
+      <PassFilterStrip
+        hpfBand={hpfBand}
+        lpfBand={lpfBand}
+        onUpdateAuxFilter={onUpdateAuxFilter}
+      />
     </section>
   );
 }

@@ -130,8 +130,10 @@ export class MockAudioGateway implements IAudioGateway {
   private readonly simulator = new SpectrumSimulator(64, this.calculator);
   private readonly deviceListeners = new Set<(devices: AudioDeviceDto[]) => void>();
   private readonly dspListeners = new Set<(state: DspStateDto) => void>();
+  private readonly engineStatusListeners = new Set<(status: EngineStatusDto) => void>();
 
   private masterVolume: MasterVolumeDto = { level: 0.78, muted: false };
+  private autostartEnabled = false;
   private dspState: DspStateDto;
   private userPresets: PresetDto[];
   private engineStatus: EngineStatusDto = {
@@ -144,6 +146,7 @@ export class MockAudioGateway implements IAudioGateway {
     sampleRateHz: 48000,
     limiterGainReductionDb: 0,
     lastError: null,
+    idleStandby: false,
   };
 
   constructor(initialPresets: PresetDto[] = []) {
@@ -263,8 +266,11 @@ export class MockAudioGateway implements IAudioGateway {
       sampleRateHz: 48000,
       limiterGainReductionDb: 0,
       lastError: null,
+      idleStandby: false,
     };
-    return this.getEngineStatus();
+    const next = await this.getEngineStatus();
+    this.emitEngineStatus(next);
+    return next;
   }
 
   async stopPassthroughEngine(): Promise<EngineStatusDto> {
@@ -274,8 +280,53 @@ export class MockAudioGateway implements IAudioGateway {
       mode: 'standby',
       limiterGainReductionDb: 0,
       lastError: null,
+      idleStandby: false,
     };
-    return this.getEngineStatus();
+    const next = await this.getEngineStatus();
+    this.emitEngineStatus(next);
+    return next;
+  }
+
+  async selectOutputDevice(deviceId: string): Promise<EngineStatusDto> {
+    const target = this.devices.find((d) => d.id === deviceId);
+    if (!target) {
+      this.engineStatus = {
+        ...this.engineStatus,
+        lastError: `Output device not found: ${deviceId}`,
+      };
+      const next = await this.getEngineStatus();
+      this.emitEngineStatus(next);
+      return next;
+    }
+
+    const capture =
+      (this.engineStatus.captureDeviceId
+        ? this.captureDevices.find((c) => c.id === this.engineStatus.captureDeviceId)
+        : null) ?? EngineRoutingHelper.pickDefaultCaptureDevice(this.captureDevices);
+
+    this.engineStatus = {
+      ...this.engineStatus,
+      captureDeviceId: this.engineStatus.active ? (capture?.id ?? null) : this.engineStatus.captureDeviceId,
+      captureDeviceName: this.engineStatus.active
+        ? (capture?.name ?? null)
+        : this.engineStatus.captureDeviceName,
+      renderDeviceId: target.id,
+      renderDeviceName: target.name,
+      lastError: null,
+      idleStandby: false,
+    };
+    const next = await this.getEngineStatus();
+    this.emitEngineStatus(next);
+    return next;
+  }
+
+  async getAutostartEnabled(): Promise<boolean> {
+    return this.autostartEnabled;
+  }
+
+  async setAutostartEnabled(enabled: boolean): Promise<boolean> {
+    this.autostartEnabled = Boolean(enabled);
+    return this.autostartEnabled;
   }
 
   async getSpectrumFrame(): Promise<SpectrumFrameDto> {
@@ -308,6 +359,21 @@ export class MockAudioGateway implements IAudioGateway {
     return () => {
       this.dspListeners.delete(callback);
     };
+  }
+
+  async subscribeToEngineStatusChanged(
+    callback: (status: EngineStatusDto) => void,
+  ): Promise<UnsubscribeFn> {
+    this.engineStatusListeners.add(callback);
+    return () => {
+      this.engineStatusListeners.delete(callback);
+    };
+  }
+
+  private emitEngineStatus(status: EngineStatusDto): void {
+    for (const listener of this.engineStatusListeners) {
+      listener({ ...status });
+    }
   }
 
   async subscribeToMasterVolumeChanged(

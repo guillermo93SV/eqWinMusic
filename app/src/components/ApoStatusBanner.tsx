@@ -13,7 +13,9 @@ export interface ApoStatusBannerProps {
   readonly engineStatus: EngineStatusDto | null;
   readonly captureDevices: readonly CaptureDeviceDto[];
   readonly renderDevices: readonly AudioDeviceDto[];
+  readonly autostartEnabled: boolean;
   readonly isTauri: boolean;
+  readonly onToggleAutostart: (enabled: boolean) => Promise<void>;
   readonly onStartPassthrough: (
     captureDeviceId: string | null,
     renderDeviceId: string | null,
@@ -22,15 +24,18 @@ export interface ApoStatusBannerProps {
 }
 
 /**
- * Live DSP Engine Routing drawer allowing users to route Virtual Cable capture
- * through eqWinMusic's real-time WASAPI Pass-Through DSP to physical speakers.
+ * Live DSP Engine Routing & Startup Settings drawer allowing users to route
+ * Virtual Cable capture through eqWinMusic's real-time WASAPI Pass-Through DSP
+ * to physical speakers and toggle Start with Windows.
  */
 export function ApoStatusBanner({
   status,
   engineStatus,
   captureDevices,
   renderDevices,
+  autostartEnabled,
   isTauri,
+  onToggleAutostart,
   onStartPassthrough,
   onStopPassthrough,
 }: ApoStatusBannerProps) {
@@ -55,6 +60,7 @@ export function ApoStatusBanner({
     engineStatus?.renderDeviceId ?? defaultRender?.id ?? '',
   );
   const [busy, setBusy] = useState(false);
+  const [autostartBusy, setAutostartBusy] = useState(false);
 
   useEffect(() => {
     if (!selectedCaptureId && defaultCapture) {
@@ -63,18 +69,20 @@ export function ApoStatusBanner({
   }, [selectedCaptureId, defaultCapture]);
 
   useEffect(() => {
-    if (!selectedRenderId && defaultRender) {
+    if (engineStatus?.renderDeviceId) {
+      setSelectedRenderId(engineStatus.renderDeviceId);
+    } else if (!selectedRenderId && defaultRender) {
       setSelectedRenderId(defaultRender.id);
     }
-  }, [selectedRenderId, defaultRender]);
+  }, [engineStatus?.renderDeviceId, selectedRenderId, defaultRender]);
 
   const isPassthroughRunning = Boolean(
     engineStatus?.active && engineStatus.mode === 'passthrough',
   );
   const hasVirtualCable = captureDevices.some((c) => c.isVirtualCable);
-  const sampleRateKhz = ((engineStatus?.sampleRateHz ?? status?.sampleRateHz ?? 48000) / 1000).toFixed(
-    1,
-  );
+  const sampleRateKhz = (
+    (engineStatus?.sampleRateHz ?? status?.sampleRateHz ?? 48000) / 1000
+  ).toFixed(1);
 
   const handleToggleEngine = async () => {
     setBusy(true);
@@ -89,12 +97,21 @@ export function ApoStatusBanner({
     }
   };
 
+  const handleAutostartClick = async () => {
+    setAutostartBusy(true);
+    try {
+      await onToggleAutostart(!autostartEnabled);
+    } finally {
+      setAutostartBusy(false);
+    }
+  };
+
   return (
     <div
       id="apo-status-disclosure"
       className="apo-banner"
       role="region"
-      aria-label="Live DSP Engine Routing"
+      aria-label="Live DSP Engine Routing and Settings"
     >
       <div className="routing-head">
         <span className="routing-title">Live WASAPI Pass-Through Routing</span>
@@ -160,11 +177,7 @@ export function ApoStatusBanner({
         >
           {isPassthroughRunning ? <Square size={11} /> : <Play size={11} />}
           <span>
-            {busy
-              ? 'Applying…'
-              : isPassthroughRunning
-                ? 'Stop Live EQ'
-                : 'Start Live EQ'}
+            {busy ? 'Applying…' : isPassthroughRunning ? 'Stop Live EQ' : 'Start Live EQ'}
           </span>
         </button>
 
@@ -172,6 +185,28 @@ export function ApoStatusBanner({
           Set Windows output to <strong>CABLE Input</strong> and target your speakers (e.g.{' '}
           <strong>HT-S40R</strong>).
         </span>
+      </div>
+
+      <div className="setting-switch-row">
+        <div className="setting-switch-copy">
+          <span id="autostart-label" className="setting-switch-title">
+            Start with Windows
+          </span>
+          <span className="setting-switch-sub">
+            Restores your speakers automatically on exit
+          </span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={autostartEnabled}
+          aria-labelledby="autostart-label"
+          disabled={autostartBusy}
+          className={`toggle-switch ${autostartEnabled ? 'toggle-switch--on' : ''}`}
+          onClick={() => void handleAutostartClick()}
+        >
+          <span className="toggle-switch-knob" aria-hidden="true" />
+        </button>
       </div>
 
       {(engineStatus?.lastError || (!hasVirtualCable && isTauri)) && (

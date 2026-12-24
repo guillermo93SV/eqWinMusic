@@ -52,6 +52,8 @@ export class LiveSpectrumController {
 
   private unsubscribe: UnsubscribeFn | null = null;
   private started = false;
+  private lastTickMs: number | null = null;
+  private lastSnapshot: SpectrumRenderSnapshot | null = null;
 
   constructor(gateway: IAudioGateway, options: LiveSpectrumOptions = {}) {
     this.gateway = gateway;
@@ -149,6 +151,24 @@ export class LiveSpectrumController {
             ? 'WASAPI'
             : 'DEMO';
     return this.buildSnapshot(badge);
+  }
+
+  /**
+   * Frame-deduplicated render tick so multiple 60 fps consumers (e.g. EQ Canvas
+   * and OutputStagePanel dBFS meters) share one smooth physics step per frame.
+   */
+  tickAt(
+    nowMs: number,
+    bands: readonly EqBandDto[],
+    bypass: boolean,
+  ): SpectrumRenderSnapshot {
+    if (this.lastTickMs !== null && this.lastSnapshot !== null && nowMs - this.lastTickMs < 8) {
+      return this.lastSnapshot;
+    }
+    const deltaSec = this.lastTickMs === null ? 0.016 : (nowMs - this.lastTickMs) / 1000;
+    this.lastTickMs = nowMs;
+    this.lastSnapshot = this.sampleForRender(deltaSec, bands, bypass);
+    return this.lastSnapshot;
   }
 
   getSnapshot(): SpectrumRenderSnapshot {

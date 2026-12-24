@@ -32,10 +32,16 @@ export interface IAudioGateway {
     renderDeviceId: string | null,
   ): Promise<EngineStatusDto>;
   stopPassthroughEngine(): Promise<EngineStatusDto>;
+  selectOutputDevice(deviceId: string): Promise<EngineStatusDto>;
+  getAutostartEnabled(): Promise<boolean>;
+  setAutostartEnabled(enabled: boolean): Promise<boolean>;
   getSpectrumFrame(): Promise<SpectrumFrameDto>;
   subscribeToSpectrum(callback: (frame: SpectrumFrameDto) => void): Promise<UnsubscribeFn>;
   subscribeToDevicesChanged(callback: (devices: AudioDeviceDto[]) => void): Promise<UnsubscribeFn>;
   subscribeToDspStateChanged(callback: (state: DspStateDto) => void): Promise<UnsubscribeFn>;
+  subscribeToEngineStatusChanged(
+    callback: (status: EngineStatusDto) => void,
+  ): Promise<UnsubscribeFn>;
   subscribeToMasterVolumeChanged(callback: (vol: MasterVolumeDto) => void): Promise<UnsubscribeFn>;
   getDspState(): Promise<DspStateDto>;
   applyDspState(state: DspStateDto): Promise<void>;

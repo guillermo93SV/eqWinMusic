@@ -1,10 +1,23 @@
-import type { AudioDeviceDto, CaptureDeviceDto, EngineStatusDto } from '../models/AudioTypes';
+import type {
+  ApoStatusDto,
+  AudioDeviceDto,
+  CaptureDeviceDto,
+  EngineStatusDto,
+} from '../models/AudioTypes';
 
 const VIRTUAL_CABLE_PATTERN = /\b(vb-audio|vb-cable|cable input|cable output|virtual cable)\b/i;
 
+export type EnginePillVariant = 'live' | 'sleep' | 'standby';
+
+export interface EnginePillState {
+  readonly variant: EnginePillVariant;
+  readonly label: string;
+}
+
 /**
  * Pure helper encapsulating WASAPI Pass-Through device selection,
- * virtual-cable feedback loop filtering, and route formatting.
+ * virtual-cable feedback loop filtering, header device resolution,
+ * and status pill state mapping.
  */
 export class EngineRoutingHelper {
   static isVirtualCableName(name: string): boolean {
@@ -13,6 +26,52 @@ export class EngineRoutingHelper {
 
   static filterPhysicalRenderDevices(devices: readonly AudioDeviceDto[]): AudioDeviceDto[] {
     return devices.filter((device) => !EngineRoutingHelper.isVirtualCableName(device.name));
+  }
+
+  /**
+   * Returns physical render devices for the eqMac-style main output selector,
+   * falling back to all devices only when no physical endpoints exist.
+   */
+  static getHeaderOutputDevices(devices: readonly AudioDeviceDto[]): AudioDeviceDto[] {
+    const physical = EngineRoutingHelper.filterPhysicalRenderDevices(devices);
+    return physical.length > 0 ? physical : [...devices];
+  }
+
+  static resolveSelectedOutputId(
+    headerDevices: readonly AudioDeviceDto[],
+    engineStatus: EngineStatusDto | null,
+    selectedDeviceId: string,
+  ): string {
+    if (
+      engineStatus?.active &&
+      engineStatus.renderDeviceId &&
+      headerDevices.some((d) => d.id === engineStatus.renderDeviceId)
+    ) {
+      return engineStatus.renderDeviceId;
+    }
+
+    if (selectedDeviceId && headerDevices.some((d) => d.id === selectedDeviceId)) {
+      return selectedDeviceId;
+    }
+
+    const defaultDevice = headerDevices.find((d) => d.isDefault) ?? headerDevices[0];
+    return defaultDevice?.id ?? '';
+  }
+
+  static getStatusPillState(
+    engineStatus: EngineStatusDto | null,
+    apoStatus: ApoStatusDto | null,
+  ): EnginePillState {
+    if (engineStatus?.active && engineStatus.idleStandby) {
+      return { variant: 'sleep', label: 'DSP Ready · BT Sleep' };
+    }
+    if (engineStatus?.active && engineStatus.mode === 'passthrough') {
+      return { variant: 'live', label: 'DSP Live · Pass-Through' };
+    }
+    if (apoStatus?.activeOnDefaultDevice && apoStatus.telemetryActive) {
+      return { variant: 'live', label: 'APO Active' };
+    }
+    return { variant: 'standby', label: 'DSP Standby' };
   }
 
   static pickDefaultCaptureDevice(devices: readonly CaptureDeviceDto[]): CaptureDeviceDto | null {

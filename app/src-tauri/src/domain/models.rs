@@ -210,6 +210,66 @@ fn default_limiter_ceiling_db() -> f32 {
     DEFAULT_LIMITER_CEILING_DB
 }
 
+pub const MIN_EPICENTER_INTENSITY: f32 = 0.0;
+pub const MAX_EPICENTER_INTENSITY: f32 = 100.0;
+pub const MIN_EPICENTER_SWEEP_HZ: f32 = 27.0;
+pub const MAX_EPICENTER_SWEEP_HZ: f32 = 63.0;
+pub const MIN_EPICENTER_WIDE: f32 = 0.5;
+pub const MAX_EPICENTER_WIDE: f32 = 2.0;
+pub const MIN_EPICENTER_PFM_HZ: f32 = 20.0;
+pub const MAX_EPICENTER_PFM_HZ: f32 = 40.0;
+
+/// Purist Digital Epicenter sub-harmonic bass restorer parameters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpicenterDto {
+    pub enabled: bool,
+    pub intensity: f32,
+    pub sweep_hz: f32,
+    pub wide: f32,
+    pub pfm_subsonic_hz: f32,
+}
+
+impl Default for EpicenterDto {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intensity: 38.0,
+            sweep_hz: 42.0,
+            wide: 1.0,
+            pfm_subsonic_hz: 28.0,
+        }
+    }
+}
+
+impl EpicenterDto {
+    /// Returns a clamped, NaN-free copy safe to apply to the real-time audio engine.
+    pub fn sanitized(&self) -> Self {
+        Self {
+            enabled: self.enabled,
+            intensity: sanitize_clamped(
+                self.intensity,
+                38.0,
+                MIN_EPICENTER_INTENSITY,
+                MAX_EPICENTER_INTENSITY,
+            ),
+            sweep_hz: sanitize_clamped(
+                self.sweep_hz,
+                42.0,
+                MIN_EPICENTER_SWEEP_HZ,
+                MAX_EPICENTER_SWEEP_HZ,
+            ),
+            wide: sanitize_clamped(self.wide, 1.0, MIN_EPICENTER_WIDE, MAX_EPICENTER_WIDE),
+            pfm_subsonic_hz: sanitize_clamped(
+                self.pfm_subsonic_hz,
+                28.0,
+                MIN_EPICENTER_PFM_HZ,
+                MAX_EPICENTER_PFM_HZ,
+            ),
+        }
+    }
+}
+
 /// Complete real-time DSP state matching frontend `DspStateDto`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -223,6 +283,8 @@ pub struct DspStateDto {
     pub mode: EqMode,
     pub active_preset_id: Option<String>,
     pub bands: Vec<EqBandDto>,
+    #[serde(default)]
+    pub epicenter: EpicenterDto,
 }
 
 impl Default for DspStateDto {
@@ -289,6 +351,7 @@ impl DspStateDto {
                 .take(MAX_EQ_BANDS)
                 .map(EqBandDto::sanitized)
                 .collect(),
+            epicenter: self.epicenter.sanitized(),
         }
     }
 }
@@ -448,6 +511,8 @@ pub struct EngineStatusDto {
     pub render_device_name: Option<String>,
     pub sample_rate_hz: u32,
     pub limiter_gain_reduction_db: f32,
+    #[serde(default)]
+    pub idle_standby: bool,
     pub last_error: Option<String>,
 }
 
@@ -462,6 +527,7 @@ impl Default for EngineStatusDto {
             render_device_name: None,
             sample_rate_hz: 48_000,
             limiter_gain_reduction_db: 0.0,
+            idle_standby: false,
             last_error: None,
         }
     }
@@ -529,6 +595,26 @@ mod tests {
         assert_eq!(state.bands[0].filter_type, FilterType::LowShelf);
         assert_eq!(state.bands[0].q_factor, 0.71);
         assert_eq!(state.bands[0].channel_mask, ChannelMask::Both);
+        assert!(!state.epicenter.enabled);
+        assert_eq!(state.epicenter.sweep_hz, 42.0);
+        assert_eq!(state.epicenter.pfm_subsonic_hz, 28.0);
+    }
+
+    #[test]
+    fn epicenter_dto_sanitizes_out_of_range_and_nan_values() {
+        let dirty = EpicenterDto {
+            enabled: true,
+            intensity: 250.0,
+            sweep_hz: f32::NAN,
+            wide: 0.1,
+            pfm_subsonic_hz: 99.0,
+        };
+        let clean = dirty.sanitized();
+        assert!(clean.enabled);
+        assert_eq!(clean.intensity, 100.0);
+        assert_eq!(clean.sweep_hz, 42.0);
+        assert_eq!(clean.wide, 0.5);
+        assert_eq!(clean.pfm_subsonic_hz, 40.0);
     }
 
     #[test]

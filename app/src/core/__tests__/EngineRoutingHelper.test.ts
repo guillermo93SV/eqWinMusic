@@ -60,4 +60,71 @@ describe('EngineRoutingHelper', () => {
 
     expect(EngineRoutingHelper.formatRouteLabel(status)).toBe('CABLE Output → Speakers (HT-S40R)');
   });
+
+  it('hides virtual cables in HeaderBar output list and falls back only when no physical outputs exist', () => {
+    const headerList = EngineRoutingHelper.getHeaderOutputDevices(renderDevices);
+    expect(headerList.map((d) => d.id)).toEqual(['dev-hts40r', 'dev-headphones']);
+
+    const onlyCable: AudioDeviceDto[] = [renderDevices[0]];
+    expect(EngineRoutingHelper.getHeaderOutputDevices(onlyCable).map((d) => d.id)).toEqual([
+      'dev-cable-in',
+    ]);
+  });
+
+  it('resolves selected header device preferring active engine renderDeviceId', () => {
+    const headerList = EngineRoutingHelper.getHeaderOutputDevices(renderDevices);
+    const activeStatus: EngineStatusDto = {
+      active: true,
+      mode: 'passthrough',
+      captureDeviceId: 'cap-cable-out',
+      captureDeviceName: 'CABLE Output (VB-Audio Virtual Cable)',
+      renderDeviceId: 'dev-headphones',
+      renderDeviceName: 'Sennheiser HD 600',
+      sampleRateHz: 48000,
+      limiterGainReductionDb: 0,
+      lastError: null,
+      idleStandby: false,
+    };
+
+    expect(
+      EngineRoutingHelper.resolveSelectedOutputId(headerList, activeStatus, 'dev-hts40r'),
+    ).toBe('dev-headphones');
+    expect(EngineRoutingHelper.resolveSelectedOutputId(headerList, null, 'dev-hts40r')).toBe(
+      'dev-hts40r',
+    );
+  });
+
+  it('maps engine and APO statuses into live, BT sleep, and standby pill states', () => {
+    const baseEngine: EngineStatusDto = {
+      active: true,
+      mode: 'passthrough',
+      captureDeviceId: 'cap-cable-out',
+      captureDeviceName: 'CABLE Output',
+      renderDeviceId: 'dev-hts40r',
+      renderDeviceName: 'Speakers (HT-S40R)',
+      sampleRateHz: 48000,
+      limiterGainReductionDb: 0,
+      lastError: null,
+      idleStandby: false,
+    };
+
+    expect(EngineRoutingHelper.getStatusPillState(baseEngine, null)).toEqual({
+      variant: 'live',
+      label: 'DSP Live · Pass-Through',
+    });
+
+    expect(
+      EngineRoutingHelper.getStatusPillState({ ...baseEngine, idleStandby: true }, null),
+    ).toEqual({
+      variant: 'sleep',
+      label: 'DSP Ready · BT Sleep',
+    });
+
+    expect(
+      EngineRoutingHelper.getStatusPillState({ ...baseEngine, active: false, mode: 'standby' }, null),
+    ).toEqual({
+      variant: 'standby',
+      label: 'DSP Standby',
+    });
+  });
 });

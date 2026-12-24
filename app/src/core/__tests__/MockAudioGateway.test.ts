@@ -72,6 +72,34 @@ describe('MockAudioGateway (Sprint 2 Extensions)', () => {
     expect(stopped.limiterGainReductionDb).toBe(0);
   });
 
+  it('hot-switches physical output via selectOutputDevice and notifies engine status subscribers', async () => {
+    const gateway = new MockAudioGateway();
+    const statusCb = vi.fn();
+    const unsub = await gateway.subscribeToEngineStatusChanged(statusCb);
+
+    await gateway.startPassthroughEngine(null, 'dev-sony-hts40r');
+    const switched = await gateway.selectOutputDevice('dev-hd600-dac');
+
+    expect(switched.active).toBe(true);
+    expect(switched.renderDeviceId).toBe('dev-hd600-dac');
+    expect(switched.renderDeviceName).toContain('HD 600');
+    expect(switched.idleStandby).toBe(false);
+    expect(statusCb).toHaveBeenLastCalledWith(expect.objectContaining({ renderDeviceId: 'dev-hd600-dac' }));
+
+    unsub();
+  });
+
+  it('toggles Windows autostart preference cleanly', async () => {
+    const gateway = new MockAudioGateway();
+    expect(await gateway.getAutostartEnabled()).toBe(false);
+
+    expect(await gateway.setAutostartEnabled(true)).toBe(true);
+    expect(await gateway.getAutostartEnabled()).toBe(true);
+
+    expect(await gateway.setAutostartEnabled(false)).toBe(false);
+    expect(await gateway.getAutostartEnabled()).toBe(false);
+  });
+
   it('supports reactive subscriptions for spectrum, DSP state, and devices', async () => {
     vi.useFakeTimers();
     try {

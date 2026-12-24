@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useMemo, useState, type MouseEvent } from 'react';
 import {
   AudioWaveform,
   Bluetooth,
@@ -29,9 +29,11 @@ export interface HeaderBarProps {
   readonly enabled: boolean;
   readonly apoStatus: ApoStatusDto | null;
   readonly engineStatus: EngineStatusDto | null;
+  readonly autostartEnabled: boolean;
   readonly isTauri: boolean;
   readonly onSelectDevice: (deviceId: string) => void;
   readonly onToggleEnabled: () => void;
+  readonly onToggleAutostart: (enabled: boolean) => Promise<void>;
   readonly onStartPassthrough: (
     captureDeviceId: string | null,
     renderDeviceId: string | null,
@@ -65,16 +67,27 @@ export function HeaderBar({
   enabled,
   apoStatus,
   engineStatus,
+  autostartEnabled,
   isTauri,
   onSelectDevice,
   onToggleEnabled,
+  onToggleAutostart,
   onStartPassthrough,
   onStopPassthrough,
   onHideToTray,
   onStartDrag,
 }: HeaderBarProps) {
   const [routingOpen, setRoutingOpen] = useState(false);
-  const activeDevice = devices.find((d) => d.id === selectedDeviceId) ?? devices[0];
+
+  const headerDevices = useMemo(
+    () => EngineRoutingHelper.getHeaderOutputDevices(devices),
+    [devices],
+  );
+  const resolvedDeviceId = useMemo(
+    () => EngineRoutingHelper.resolveSelectedOutputId(headerDevices, engineStatus, selectedDeviceId),
+    [headerDevices, engineStatus, selectedDeviceId],
+  );
+  const activeDevice = headerDevices.find((d) => d.id === resolvedDeviceId) ?? headerDevices[0];
 
   const handleDragMouseDown = (event: MouseEvent<HTMLElement>) => {
     if (!isTauri || event.button !== 0) return;
@@ -84,17 +97,21 @@ export function HeaderBar({
     onStartDrag();
   };
 
-  const isPassthroughLive = Boolean(engineStatus?.active && engineStatus.mode === 'passthrough');
-  const isApoLive = Boolean(apoStatus?.activeOnDefaultDevice && apoStatus.telemetryActive);
-  const isEngineLive = isPassthroughLive || isApoLive;
+  const pillState = EngineRoutingHelper.getStatusPillState(engineStatus, apoStatus);
+  const pillClass =
+    pillState.variant === 'live'
+      ? 'apo-pill apo-pill--active'
+      : pillState.variant === 'sleep'
+        ? 'apo-pill apo-pill--sleep'
+        : 'apo-pill apo-pill--standby';
 
-  const pillLabel = isPassthroughLive
-    ? 'DSP Live · Pass-Through'
-    : isApoLive
-      ? 'APO Active'
-      : 'DSP Standby';
+  const isPassthroughActive = Boolean(
+    engineStatus?.active && engineStatus.mode === 'passthrough',
+  );
   const routeLabel =
-    isPassthroughLive && engineStatus ? EngineRoutingHelper.formatRouteLabel(engineStatus) : null;
+    isPassthroughActive && engineStatus
+      ? EngineRoutingHelper.formatRouteLabel(engineStatus)
+      : null;
 
   return (
     <header className="header-stack">
@@ -118,15 +135,15 @@ export function HeaderBar({
         </div>
 
         <div className="header-controls">
-          <label className="device-select-wrap" title="Output Audio Device">
+          <label className="device-select-wrap" title="Physical Output Speaker / Headphones">
             {renderDeviceIcon(activeDevice?.deviceType ?? 'unknown')}
             <select
               className="device-select"
               aria-label="Output audio device"
-              value={selectedDeviceId}
+              value={resolvedDeviceId}
               onChange={(e) => onSelectDevice(e.target.value)}
             >
-              {devices.map((device) => (
+              {headerDevices.map((device) => (
                 <option key={device.id} value={device.id}>
                   {device.name}
                 </option>
@@ -168,13 +185,18 @@ export function HeaderBar({
       >
         <button
           type="button"
-          className={`apo-pill ${isEngineLive ? 'apo-pill--active' : 'apo-pill--standby'}`}
+          className={pillClass}
           aria-expanded={routingOpen}
           aria-controls="apo-status-disclosure"
+          title={
+            pillState.variant === 'sleep'
+              ? 'Bluetooth idle sleep active to save battery — wakes instantly on audio'
+              : 'Configure live DSP routing & startup settings'
+          }
           onClick={() => setRoutingOpen((prev) => !prev)}
         >
           <span className="apo-pill-dot" aria-hidden="true" />
-          <span>{pillLabel}</span>
+          <span>{pillState.label}</span>
           {routingOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
         </button>
 
@@ -189,7 +211,9 @@ export function HeaderBar({
           engineStatus={engineStatus}
           captureDevices={captureDevices}
           renderDevices={devices}
+          autostartEnabled={autostartEnabled}
           isTauri={isTauri}
+          onToggleAutostart={onToggleAutostart}
           onStartPassthrough={onStartPassthrough}
           onStopPassthrough={onStopPassthrough}
         />
