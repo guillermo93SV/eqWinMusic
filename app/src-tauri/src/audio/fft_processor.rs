@@ -1,6 +1,6 @@
 use std::f32::consts::PI;
 
-pub const FFT_SIZE: usize = 1024;
+pub const FFT_SIZE: usize = 4096;
 pub const SPECTRUM_BANDS: usize = 64;
 const MIN_FREQ_HZ: f32 = 20.0;
 const MAX_FREQ_HZ: f32 = 20_000.0;

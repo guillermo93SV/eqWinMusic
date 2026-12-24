@@ -1,6 +1,46 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EqBandDto } from '../models/AudioTypes';
 import { CanvasPlotRenderer } from '../rendering/CanvasPlotRenderer';
+
+function createMockCanvasContext() {
+  const gradientStops: string[] = [];
+  const createLinearGradient = vi.fn(() => ({
+    addColorStop: vi.fn((_offset: number, color: string) => {
+      gradientStops.push(color);
+    }),
+  }));
+
+  const fillText = vi.fn();
+  const ctx = {
+    clearRect: vi.fn(),
+    fillRect: vi.fn(),
+    strokeRect: vi.fn(),
+    beginPath: vi.fn(),
+    closePath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    arc: vi.fn(),
+    fill: vi.fn(),
+    stroke: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    setLineDash: vi.fn(),
+    measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+    fillText,
+    createLinearGradient,
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineJoin: 'round',
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    shadowColor: '',
+    shadowBlur: 0,
+  } as unknown as CanvasRenderingContext2D;
+
+  return { ctx, fillText, gradientStops };
+}
 
 describe('CanvasPlotRenderer', () => {
   const renderer = new CanvasPlotRenderer({
@@ -51,5 +91,30 @@ describe('CanvasPlotRenderer', () => {
     const by = renderer.dbToY(-4);
     expect(renderer.hitTestNode(bx + 3, by - 2, bands, 12)?.id).toBe('b2');
     expect(renderer.hitTestNode(0, 0, bands, 10)).toBeNull();
+  });
+
+  it('renders the warm orange Epicenter overlay shadow, sweep badge, and PFM cutoff cleanly', () => {
+    const { ctx, fillText, gradientStops } = createMockCanvasContext();
+
+    renderer.render(ctx, {
+      bands: [],
+      selectedBandId: null,
+      hoveredBandId: null,
+      bypass: false,
+      interactiveNodes: false,
+      spectrumBins: new Float32Array(64).fill(0.5),
+      epicenter: {
+        enabled: true,
+        intensity: 50,
+        sweepHz: 45,
+        wide: 1.05,
+        pfmSubsonicHz: 28,
+      },
+    });
+
+    const renderedLabels = fillText.mock.calls.map((call) => call[0]);
+    expect(renderedLabels).toContain('EPICENTER 45Hz');
+    expect(renderedLabels).toContain('PFM 28Hz');
+    expect(gradientStops.some((c) => c.includes('245, 158, 11'))).toBe(true);
   });
 });

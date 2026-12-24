@@ -1,6 +1,7 @@
 import { FrequencyResponseCalculator } from '../dsp/FrequencyResponseCalculator';
 import { AudioMath } from '../models/AudioMath';
-import type { EqBandDto } from '../models/AudioTypes';
+import type { EpicenterDto, EqBandDto } from '../models/AudioTypes';
+import { EpicenterOverlayPainter } from './EpicenterOverlayPainter';
 import {
   PlotCoordinateMapper,
   type PlotPadding,
@@ -16,18 +17,21 @@ export interface PlotRenderParams {
   readonly bypass: boolean;
   readonly interactiveNodes: boolean;
   readonly spectrumBins?: Float32Array | readonly number[];
+  readonly epicenter?: EpicenterDto;
 }
 
 const GRID_FREQUENCIES = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
 const GRID_DB_MARKS = [-18, -12, -6, 0, 6, 12, 18];
 
 /**
- * Reusable OOP Canvas 2D renderer composing PlotCoordinateMapper and
- * FrequencyResponseCalculator to draw grid, spectrum, curves, and nodes.
+ * Reusable OOP Canvas 2D renderer composing PlotCoordinateMapper,
+ * FrequencyResponseCalculator, and EpicenterOverlayPainter to draw grid,
+ * live spectrum, warm Epicenter overlay, curves, and interactive nodes.
  */
 export class CanvasPlotRenderer {
   private readonly mapper: PlotCoordinateMapper;
   private readonly calculator: FrequencyResponseCalculator;
+  private readonly epicenterPainter: EpicenterOverlayPainter;
 
   constructor(
     viewport?: Partial<PlotViewport>,
@@ -35,6 +39,7 @@ export class CanvasPlotRenderer {
   ) {
     this.mapper = new PlotCoordinateMapper(viewport);
     this.calculator = calculator;
+    this.epicenterPainter = new EpicenterOverlayPainter(calculator);
   }
 
   setSize(width: number, height: number): void {
@@ -73,11 +78,15 @@ export class CanvasPlotRenderer {
     this.drawGrid(ctx, vp);
 
     if (params.spectrumBins && params.spectrumBins.length > 0) {
-      this.drawSpectrum(ctx, vp, params.spectrumBins, params.bypass);
+      this.drawSpectrum(ctx, vp, params.spectrumBins, params.bypass, params.epicenter);
     }
 
     const points = Math.min(240, Math.max(96, Math.floor(vp.width * 0.65)));
     const freqs = this.calculator.generateLogFrequencies(points, vp.minFreqHz, vp.maxFreqHz);
+
+    if (params.epicenter?.enabled) {
+      this.drawEpicenterOverlay(ctx, vp, freqs, params.epicenter, params.bypass);
+    }
 
     if (params.selectedBandId) {
       const selected = params.bands.find((b) => b.id === params.selectedBandId);
@@ -91,6 +100,16 @@ export class CanvasPlotRenderer {
     if (params.interactiveNodes) {
       this.drawNodes(ctx, params.bands, params.selectedBandId, params.hoveredBandId, params.bypass);
     }
+  }
+
+  private drawEpicenterOverlay(
+    ctx: CanvasRenderingContext2D,
+    vp: PlotViewport,
+    freqs: readonly number[],
+    epicenter: EpicenterDto,
+    bypass: boolean,
+  ): void {
+    this.epicenterPainter.draw(ctx, this.mapper, vp, freqs, epicenter, bypass);
   }
 
   private drawBackground(ctx: CanvasRenderingContext2D, vp: PlotViewport): void {
@@ -149,6 +168,7 @@ export class CanvasPlotRenderer {
     vp: PlotViewport,
     bins: Float32Array | readonly number[],
     bypass: boolean,
+    epicenter?: EpicenterDto,
   ): void {
     const plotW = vp.width - vp.padding.left - vp.padding.right;
     const plotBottom = vp.height - vp.padding.bottom;
@@ -156,15 +176,30 @@ export class CanvasPlotRenderer {
     const barW = Math.max(1.5, plotW / bins.length - 1.5);
 
     ctx.save();
-    const grad = ctx.createLinearGradient(0, vp.padding.top, 0, plotBottom);
-    grad.addColorStop(0, bypass ? 'rgba(148, 163, 184, 0.18)' : 'rgba(46, 230, 197, 0.30)');
-    grad.addColorStop(0.55, bypass ? 'rgba(148, 163, 184, 0.08)' : 'rgba(20, 184, 166, 0.14)');
-    grad.addColorStop(1, 'rgba(20, 184, 166, 0.02)');
-    ctx.fillStyle = grad;
+    const baseGrad = ctx.createLinearGradient(0, vp.padding.top, 0, plotBottom);
+    baseGrad.addColorStop(0, bypass ? 'rgba(148, 163, 184, 0.18)' : 'rgba(46, 230, 197, 0.30)');
+    baseGrad.addColorStop(0.55, bypass ? 'rgba(148, 163, 184, 0.08)' : 'rgba(20, 184, 166, 0.14)');
+    baseGrad.addColorStop(1, 'rgba(20, 184, 166, 0.02)');
+
+    let amberGrad: CanvasGradient | null = null;
+    if (epicenter?.enabled && !bypass) {
+      amberGrad = ctx.createLinearGradient(0, vp.padding.top, 0, plotBottom);
+      amberGrad.addColorStop(0, 'rgba(245, 158, 11, 0.48)');
+      amberGrad.addColorStop(0.6, 'rgba(245, 158, 11, 0.22)');
+      amberGrad.addColorStop(1, 'rgba(245, 158, 11, 0.04)');
+    }
 
     for (let i = 0; i < bins.length; i++) {
       const barH = AudioMath.clamp(bins[i], 0, 1) * plotH * 0.9;
-      ctx.fillRect(vp.padding.left + (i / bins.length) * plotW, plotBottom - barH, barW, barH);
+      const x = vp.padding.left + (i / bins.length) * plotW;
+      const centerFreq = this.xToFreq(x + barW * 0.5);
+      const inEpicenterZone =
+        amberGrad !== null &&
+        epicenter !== undefined &&
+        this.epicenterPainter.isFrequencyInZone(centerFreq, epicenter);
+
+      ctx.fillStyle = inEpicenterZone ? amberGrad! : baseGrad;
+      ctx.fillRect(x, plotBottom - barH, barW, barH);
     }
     ctx.restore();
   }
@@ -268,7 +303,11 @@ export class CanvasPlotRenderer {
     ctx.restore();
   }
 
-  private traceCurvePath(ctx: CanvasRenderingContext2D, freqs: readonly number[], mags: readonly number[]): void {
+  private traceCurvePath(
+    ctx: CanvasRenderingContext2D,
+    freqs: readonly number[],
+    mags: readonly number[],
+  ): void {
     ctx.beginPath();
     freqs.forEach((freq, idx) => {
       const x = this.freqToX(freq);
@@ -278,7 +317,11 @@ export class CanvasPlotRenderer {
     });
   }
 
-  private resolveNodeColors(band: EqBandDto, isSelected: boolean, bypass: boolean): [string, string] {
+  private resolveNodeColors(
+    band: EqBandDto,
+    isSelected: boolean,
+    bypass: boolean,
+  ): [string, string] {
     if (!band.enabled || bypass) return ['#334155', '#64748b'];
     if (band.channelMask === 'left') return [isSelected ? '#38bdf8' : '#0284c7', '#e0f2fe'];
     if (band.channelMask === 'right') return [isSelected ? '#fbbf24' : '#d97706', '#fef3c7'];

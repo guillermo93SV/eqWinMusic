@@ -434,6 +434,7 @@ export function App() {
           bands={bandDtos}
           hpfBand={hpfBand}
           lpfBand={lpfBand}
+          epicenter={profile.epicenter}
           bypass={profile.bypass}
           spectrumController={spectrumController}
           onChangeBandGain={(id, gainDb) => handleUpdateBand(id, { gainDb })}
@@ -447,6 +448,7 @@ export function App() {
           bands={bandDtos}
           hpfBand={hpfBand}
           lpfBand={lpfBand}
+          epicenter={profile.epicenter}
           bypass={profile.bypass}
           spectrumController={spectrumController}
           onChangeBandGain={(id, gainDb) => handleUpdateBand(id, { gainDb })}
@@ -458,6 +460,7 @@ export function App() {
       {activeTab === 'expert' && (
         <ParametricEqCanvas
           bands={bandDtos}
+          epicenter={profile.epicenter}
           bypass={profile.bypass}
           spectrumController={spectrumController}
           onUpdateBand={handleUpdateBand}

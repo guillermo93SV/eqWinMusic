@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FrequencyResponseCalculator } from '../core/dsp/FrequencyResponseCalculator';
-import type { EqBandDto } from '../core/models/AudioTypes';
+import type { EpicenterDto, EqBandDto } from '../core/models/AudioTypes';
 import { CanvasPlotRenderer } from '../core/rendering/CanvasPlotRenderer';
 import type {
   LiveSpectrumController,
@@ -11,6 +11,7 @@ import { PeakMeterOverlay } from './PeakMeterOverlay';
 export interface MiniCurvePreviewProps {
   readonly bands: readonly EqBandDto[];
   readonly bypass: boolean;
+  readonly epicenter?: EpicenterDto;
   readonly spectrumController: LiveSpectrumController;
 }
 
@@ -28,11 +29,13 @@ interface MeterState {
 export function MiniCurvePreview({
   bands,
   bypass,
+  epicenter,
   spectrumController,
 }: MiniCurvePreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bandsRef = useRef(bands);
   const bypassRef = useRef(bypass);
+  const epicenterRef = useRef(epicenter);
   const [meters, setMeters] = useState<MeterState>({
     peakLeft: 0,
     peakRight: 0,
@@ -43,6 +46,7 @@ export function MiniCurvePreview({
 
   bandsRef.current = bands;
   bypassRef.current = bypass;
+  epicenterRef.current = epicenter;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -82,6 +86,7 @@ export function MiniCurvePreview({
         bypass: bypassRef.current,
         interactiveNodes: false,
         spectrumBins: snapshot.bins,
+        epicenter: epicenterRef.current,
       });
 
       if (now - lastMeterSync >= 50) {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Plus, RotateCcw } from 'lucide-react';
 import { FrequencyResponseCalculator } from '../core/dsp/FrequencyResponseCalculator';
 import { AudioMath } from '../core/models/AudioMath';
-import type { EqBandDto } from '../core/models/AudioTypes';
+import type { EpicenterDto, EqBandDto } from '../core/models/AudioTypes';
 import { EqBandModel } from '../core/models/EqBandModel';
 import { EqProfileModel } from '../core/models/EqProfileModel';
 import { CanvasPlotRenderer } from '../core/rendering/CanvasPlotRenderer';
@@ -16,6 +16,7 @@ import { PeakMeterOverlay } from './PeakMeterOverlay';
 export interface ParametricEqCanvasProps {
   readonly bands: readonly EqBandDto[];
   readonly bypass: boolean;
+  readonly epicenter?: EpicenterDto;
   readonly spectrumController: LiveSpectrumController;
   readonly onUpdateBand: (bandId: string, patch: Partial<EqBandDto>) => void;
   readonly onAddBand: (partial?: Partial<EqBandDto>) => void;
@@ -34,6 +35,7 @@ interface MeterState {
 export function ParametricEqCanvas({
   bands,
   bypass,
+  epicenter,
   spectrumController,
   onUpdateBand,
   onAddBand,
@@ -54,8 +56,8 @@ export function ParametricEqCanvas({
     badgeLabel: spectrumController.getSnapshot().badgeLabel,
   });
 
-  const stateRef = useRef({ bands, bypass, selectedBandId, hoveredBandId });
-  stateRef.current = { bands, bypass, selectedBandId, hoveredBandId };
+  const stateRef = useRef({ bands, bypass, epicenter, selectedBandId, hoveredBandId });
+  stateRef.current = { bands, bypass, epicenter, selectedBandId, hoveredBandId };
 
   useEffect(() => {
     if (!bands.some((b) => b.id === selectedBandId)) {
@@ -100,6 +102,7 @@ export function ParametricEqCanvas({
         bypass: cur.bypass,
         interactiveNodes: true,
         spectrumBins: snapshot.bins,
+        epicenter: cur.epicenter,
       });
 
       if (now - lastMeterSync >= 50) {
