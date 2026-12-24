@@ -7,19 +7,26 @@ use crate::dsp::processor::AudioProcessor;
 use crate::dsp::smoother::ParameterSmoother;
 
 const BUTTERWORTH_Q: f64 = 0.707_106_781_186_547_6;
-const ZERO_CROSS_HYSTERESIS: f64 = 0.002;
-const WET_GAIN_SCALE: f64 = 0.95;
+const ZERO_CROSS_HYSTERESIS: f64 = 0.0005; // ~ -66 dBFS: catches soft streaming tracks cleanly
+const NOISE_GATE_THRESHOLD: f64 = 0.0012;  // dead silent during pauses / quiet noise floor
+const ENVELOPE_MAKEUP_DRIVE: f64 = 4.2;    // restores weak -24 dBFS bass energy to musical sub levels
+const ENVELOPE_SOFT_CEILING: f64 = 0.68;
+const WET_GAIN_SCALE: f64 = 2.2;           // calibrated so 35-55% is unmistakably felt on HT-S40R
+const PARABASS_RESONANCE_DB: f64 = 6.0;    // classic AudioControl Para-BASS resonant contour at Sweep
 
 /// Purist Digital Epicenter sub-harmonic bass restorer (`AudioProcessor`, zero allocations).
 ///
-/// Signal flow:
+/// Signal flow modeled after the hardware AudioControl Epicenter + Para-BASS stage:
 /// 1. Mono bass sum (`0.5 * (L + R)`)
-/// 2. 4th-order BandPass detector centered at `2.0 * sweep_hz` (`Q = (1.6 / wide).clamp(0.7, 3.2)`)
-/// 3. Musical amplitude envelope follower (~4 ms attack / ~45 ms release)
-/// 4. Hysteresis-guarded octave-down flip-flop divider (`f / 2`) modulated by tracked envelope
-/// 5. 4th-order Butterworth LowPass (`24 dB/oct`) at `(sweep_hz * 1.45).clamp(40.0, 95.0)` for pure sine reconstruction
-/// 6. 4th-order Butterworth PFM subsonic HighPass (`24 dB/oct`) at `pfm_subsonic_hz` (20..40 Hz)
-/// 7. Click-free parallel wet mix summed coherently into L & R with 10 ms enable/disable crossfade
+/// 2. Musical BandPass detector centered at `2.0 * sweep_hz` (`Q = (1.05 / wide).clamp(0.55, 2.0)`)
+///    + 55 Hz HighPass guard so upper-bass fundamentals trigger cleanly without sub rumble confusion
+/// 3. Musical amplitude envelope follower (~3 ms attack / ~65 ms release) with soft-compressed
+///    restoration makeup gain and noise-floor gate
+/// 4. Hysteresis-guarded octave-down flip-flop divider (`f / 2`) modulated by restored envelope
+/// 5. 4th-order Butterworth LowPass (`24 dB/oct`) for pure warm sinusoidal sub-bass reconstruction
+/// 6. Authentic `Para-BASS` resonant Peaking contour tuned to `sweep_hz` with bandwidth `wide`
+/// 7. 4th-order Butterworth PFM subsonic HighPass (`24 dB/oct`) at `pfm_subsonic_hz` (20..40 Hz)
+/// 8. Click-free parallel wet mix summed coherently into L & R before `TransparentBassLimiter`
 pub struct EpicenterBassStage {
     enabled: bool,
     intensity_norm: f64,
@@ -29,13 +36,15 @@ pub struct EpicenterBassStage {
     sample_rate: f64,
 
     // Coefficients
-    detector_coeffs: BiquadCoefficients,
+    detector_hp_coeffs: BiquadCoefficients,
+    detector_bp_coeffs: BiquadCoefficients,
     recon_lp_coeffs: BiquadCoefficients,
+    parabass_coeffs: BiquadCoefficients,
     pfm_hp_coeffs: BiquadCoefficients,
 
     // Detector & octave-down synthesis state
-    detector_bp1: BiquadFilter,
-    detector_bp2: BiquadFilter,
+    detector_hp: BiquadFilter,
+    detector_bp: BiquadFilter,
     attack_coeff: f64,
     release_coeff: f64,
     envelope: f64,
@@ -43,6 +52,7 @@ pub struct EpicenterBassStage {
     divider_sign: f64,
     recon_lp1: BiquadFilter,
     recon_lp2: BiquadFilter,
+    parabass_eq: BiquadFilter,
 
     // Per-channel 24 dB/oct PFM subsonic speaker protection filters
     pfm_out_hp1: [BiquadFilter; MAX_DSP_CHANNELS],
@@ -69,11 +79,13 @@ impl EpicenterBassStage {
             wide: defaults.wide as f64,
             pfm_subsonic_hz: defaults.pfm_subsonic_hz as f64,
             sample_rate: 48_000.0,
-            detector_coeffs: BiquadCoefficients::identity(),
+            detector_hp_coeffs: BiquadCoefficients::identity(),
+            detector_bp_coeffs: BiquadCoefficients::identity(),
             recon_lp_coeffs: BiquadCoefficients::identity(),
+            parabass_coeffs: BiquadCoefficients::identity(),
             pfm_hp_coeffs: BiquadCoefficients::identity(),
-            detector_bp1: BiquadFilter::new(),
-            detector_bp2: BiquadFilter::new(),
+            detector_hp: BiquadFilter::new(),
+            detector_bp: BiquadFilter::new(),
             attack_coeff: 0.01,
             release_coeff: 0.001,
             envelope: 0.0,
@@ -81,6 +93,7 @@ impl EpicenterBassStage {
             divider_sign: 1.0,
             recon_lp1: BiquadFilter::new(),
             recon_lp2: BiquadFilter::new(),
+            parabass_eq: BiquadFilter::new(),
             pfm_out_hp1: [BiquadFilter::new(); MAX_DSP_CHANNELS],
             pfm_out_hp2: [BiquadFilter::new(); MAX_DSP_CHANNELS],
             wet_gain: ParameterSmoother::new(0.0),
@@ -123,9 +136,20 @@ impl EpicenterBassStage {
     fn recompute_coefficients(&mut self) {
         let sr = self.sample_rate.max(8_000.0);
 
-        let detector_freq = (2.0 * self.sweep_hz).clamp(40.0, 200.0);
-        let detector_q = (1.6 / self.wide).clamp(0.7, 3.2);
-        self.detector_coeffs = BiquadCoefficients::from_params(
+        // Guard HPF keeps existing sub-45 Hz rumble from confusing the 2f zero-crossing detector
+        let det_hp_freq = (self.sweep_hz * 1.25).clamp(45.0, 85.0);
+        self.detector_hp_coeffs = BiquadCoefficients::from_params(
+            FilterType::HighPass,
+            det_hp_freq,
+            0.0,
+            BUTTERWORTH_Q,
+            sr,
+        );
+
+        // Musical 2nd-order BandPass extracts the entire upper-bass fundamental region around 2 * sweep
+        let detector_freq = (2.0 * self.sweep_hz).clamp(50.0, 180.0);
+        let detector_q = (1.05 / self.wide).clamp(0.55, 2.0);
+        self.detector_bp_coeffs = BiquadCoefficients::from_params(
             FilterType::BandPass,
             detector_freq,
             0.0,
@@ -133,12 +157,23 @@ impl EpicenterBassStage {
             sr,
         );
 
-        let recon_cutoff = (self.sweep_hz * 1.45).clamp(40.0, 95.0);
+        // 4th-order Butterworth LowPass turns the divided octave square wave into a pure sub-bass sine
+        let recon_cutoff = (self.sweep_hz * 1.40).clamp(40.0, 92.0);
         self.recon_lp_coeffs = BiquadCoefficients::from_params(
             FilterType::LowPass,
             recon_cutoff,
             0.0,
             BUTTERWORTH_Q,
+            sr,
+        );
+
+        // Authentic Para-BASS resonant contour centered on Sweep with bandwidth controlled by Wide
+        let parabass_q = (1.5 / self.wide).clamp(0.75, 2.5);
+        self.parabass_coeffs = BiquadCoefficients::from_params(
+            FilterType::Peaking,
+            self.sweep_hz.clamp(27.0, 63.0),
+            PARABASS_RESONANCE_DB,
+            parabass_q,
             sr,
         );
 
@@ -157,18 +192,19 @@ impl AudioProcessor for EpicenterBassStage {
     fn prepare(&mut self, sample_rate: f64, _channels: usize) {
         let sr = sample_rate.max(8_000.0);
         self.sample_rate = sr;
-        self.attack_coeff = (1.0 - (-1.0 / (0.004 * sr)).exp()).clamp(1e-5, 1.0);
-        self.release_coeff = (1.0 - (-1.0 / (0.045 * sr)).exp()).clamp(1e-6, 1.0);
+        self.attack_coeff = (1.0 - (-1.0 / (0.003 * sr)).exp()).clamp(1e-5, 1.0);
+        self.release_coeff = (1.0 - (-1.0 / (0.065 * sr)).exp()).clamp(1e-6, 1.0);
         self.wet_gain.configure(sr, 10.0);
         self.enable_mix.configure(sr, 10.0);
         self.recompute_coefficients();
     }
 
     fn reset(&mut self) {
-        self.detector_bp1.reset();
-        self.detector_bp2.reset();
+        self.detector_hp.reset();
+        self.detector_bp.reset();
         self.recon_lp1.reset();
         self.recon_lp2.reset();
+        self.parabass_eq.reset();
         for ch in 0..MAX_DSP_CHANNELS {
             self.pfm_out_hp1[ch].reset();
             self.pfm_out_hp2[ch].reset();
@@ -214,11 +250,13 @@ impl AudioProcessor for EpicenterBassStage {
                 ch0
             };
 
-            // 2. 4th-order BandPass detector centered at 2 * sweep_hz
-            let bp_mid = self.detector_bp1.process_sample(mono, &self.detector_coeffs);
-            let detected = self.detector_bp2.process_sample(bp_mid, &self.detector_coeffs);
+            // 2. Musical BandPass detector centered at 2 * sweep_hz
+            let hp_clean = self.detector_hp.process_sample(mono, &self.detector_hp_coeffs);
+            let detected = self
+                .detector_bp
+                .process_sample(hp_clean, &self.detector_bp_coeffs);
 
-            // 3. Musical amplitude envelope follower (~4 ms attack / ~45 ms release)
+            // 3. Musical amplitude envelope follower (~3 ms attack / ~65 ms release)
             let rectified = detected.abs();
             if rectified > self.envelope {
                 self.envelope += self.attack_coeff * (rectified - self.envelope);
@@ -229,6 +267,10 @@ impl AudioProcessor for EpicenterBassStage {
                 }
             }
 
+            // Soft-compressed auto-leveling restoration envelope with clean silence gate
+            let gated_env = (self.envelope - NOISE_GATE_THRESHOLD).max(0.0);
+            let restored_env = (gated_env * ENVELOPE_MAKEUP_DRIVE).tanh() * ENVELOPE_SOFT_CEILING;
+
             // 4. Purist hysteresis-guarded octave-down sub-harmonic divider (f / 2)
             if detected < -ZERO_CROSS_HYSTERESIS {
                 self.zero_cross_armed = true;
@@ -237,18 +279,22 @@ impl AudioProcessor for EpicenterBassStage {
                 self.divider_sign = -self.divider_sign;
             }
 
-            // Fundamental of a unit square wave is 4/pi; scaling by pi/4 matches input envelope.
-            let raw_sub = self.divider_sign * self.envelope * FRAC_PI_4;
+            let raw_sub = self.divider_sign * restored_env * FRAC_PI_4;
 
             // 5. 4th-order Butterworth LowPass (24 dB/oct) for pure warm sine reconstruction
             let lp_mid = self.recon_lp1.process_sample(raw_sub, &self.recon_lp_coeffs);
             let pure_sub = self.recon_lp2.process_sample(lp_mid, &self.recon_lp_coeffs);
 
+            // 6. Authentic Para-BASS resonant contour tuned to Sweep / Wide
+            let shaped_sub = self
+                .parabass_eq
+                .process_sample(pure_sub, &self.parabass_coeffs);
+
             let wet_g = self.wet_gain.next();
             let mix = self.enable_mix.next();
-            let sub_injection = pure_sub * wet_g;
+            let sub_injection = shaped_sub * wet_g;
 
-            // 6 & 7. Parallel wet sum into L/R + 24 dB/oct PFM subsonic protection + click-free crossfade
+            // 7 & 8. Parallel wet sum into L/R + 24 dB/oct PFM subsonic protection + click-free crossfade
             for ch in 0..ch_count {
                 let dry = sanitize_f64(interleaved[base + ch]);
                 let summed = if ch < 2 { dry + sub_injection } else { dry };
@@ -302,7 +348,6 @@ mod tests {
         out
     }
 
-    /// Single-bin DFT magnitude at `target_hz` over the left channel of an interleaved stereo slice.
     fn dft_magnitude_left(interleaved: &[f32], sample_rate: f64, target_hz: f64) -> f64 {
         let frames = interleaved.len() / 2;
         if frames == 0 {
@@ -337,15 +382,14 @@ mod tests {
     #[test]
     fn synthesizes_strong_45hz_octave_down_fundamental_from_90hz_input() {
         let sr = 48_000.0;
-        let frames = 32_000; // Second half = 16_000 samples (exact 15 cycles @ 45 Hz, 30 @ 90 Hz)
+        let frames = 32_000;
         let input = generate_stereo_sine(90.0, sr, frames, 0.5);
 
-        // Disabled baseline: zero energy at 45 Hz and bit-clean passthrough
         let mut disabled_stage = EpicenterBassStage::new();
         disabled_stage.prepare(sr, 2);
         disabled_stage.configure(&EpicenterDto {
             enabled: false,
-            intensity: 60.0,
+            intensity: 50.0,
             sweep_hz: 45.0,
             wide: 1.0,
             pfm_subsonic_hz: 28.0,
@@ -358,14 +402,13 @@ mod tests {
 
         let steady_start = (frames / 2) * 2;
         let dry_45hz = dft_magnitude_left(&dry_out[steady_start..], sr, 45.0);
-        assert!(dry_45hz < 1e-4, "Dry 90 Hz signal should have ~0 energy at 45 Hz, got {dry_45hz}");
+        assert!(dry_45hz < 1e-4);
 
-        // Enabled Epicenter targeting 45 Hz from 90 Hz detector
         let mut active_stage = EpicenterBassStage::new();
         active_stage.prepare(sr, 2);
         active_stage.configure(&EpicenterDto {
             enabled: true,
-            intensity: 60.0,
+            intensity: 50.0,
             sweep_hz: 45.0,
             wide: 1.0,
             pfm_subsonic_hz: 28.0,
@@ -380,8 +423,8 @@ mod tests {
         let wet_135hz = dft_magnitude_left(&wet_out[steady_start..], sr, 135.0);
 
         assert!(
-            wet_45hz > 0.12,
-            "Expected strong synthesized 45 Hz fundamental (> 0.12), got {wet_45hz:.5}"
+            wet_45hz > 0.45,
+            "Expected bold synthesized 45 Hz sub-bass (> 0.45), got {wet_45hz:.5}"
         );
         assert!(
             wet_45hz > wet_135hz * 5.0,
@@ -390,9 +433,59 @@ mod tests {
     }
 
     #[test]
+    fn restores_audible_sub_bass_even_on_quiet_minus_24dbfs_streaming_track() {
+        let sr = 48_000.0;
+        let frames = 32_000;
+        // 0.06 amplitude (~ -24.4 dBFS), typical of an isolated bass region on Apple Music Web
+        let input = generate_stereo_sine(94.0, sr, frames, 0.06);
+
+        let mut stage = EpicenterBassStage::new();
+        stage.prepare(sr, 2);
+        stage.configure(&EpicenterDto {
+            enabled: true,
+            intensity: 50.0,
+            sweep_hz: 47.0,
+            wide: 1.0,
+            pfm_subsonic_hz: 28.0,
+        });
+        stage.reset();
+
+        let mut out = input.clone();
+        stage.process_block(&mut out, frames, 2);
+
+        let steady_start = (frames / 2) * 2;
+        let restored_47hz = dft_magnitude_left(&out[steady_start..], sr, 47.0);
+        // Sub-bass restoration should clearly exceed the weak input bass component itself
+        assert!(
+            restored_47hz > 0.14,
+            "Expected unmistakably audible 47 Hz restoration (> 0.14) from quiet -24 dBFS track, got {restored_47hz:.5}"
+        );
+    }
+
+    #[test]
+    fn silence_gate_keeps_noise_floor_silent_when_no_bass_is_present() {
+        let sr = 48_000.0;
+        let frames = 8_000;
+        let mut stage = EpicenterBassStage::new();
+        stage.prepare(sr, 2);
+        stage.configure(&EpicenterDto {
+            enabled: true,
+            intensity: 80.0,
+            sweep_hz: 45.0,
+            wide: 1.0,
+            pfm_subsonic_hz: 28.0,
+        });
+        stage.reset();
+
+        let mut buf = vec![0.0_f32; frames * 2];
+        stage.process_block(&mut buf, frames, 2);
+        assert!(rms_left(&buf) < 1e-6, "Silent input must stay completely silent");
+    }
+
+    #[test]
     fn pfm_28hz_subsonic_filter_strongly_attenuates_15hz_signal() {
         let sr = 48_000.0;
-        let frames = 24_000; // 500 ms
+        let frames = 24_000;
         let input = generate_stereo_sine(15.0, sr, frames, 0.6);
 
         let mut stage = EpicenterBassStage::new();
