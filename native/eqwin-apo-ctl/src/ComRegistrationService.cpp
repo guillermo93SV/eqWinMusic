@@ -110,6 +110,7 @@ bool ComRegistrationService::registerDll(const std::wstring& dllPath, std::wstri
     if (status == ERROR_SUCCESS) status = writeString(apoKey, L"APOInterface1", L"{9E1D6A6D-DDBC-4E95-A4C7-AD64BA37846C}");
     if (status == ERROR_SUCCESS) status = writeString(apoKey, L"APOInterface2", L"{0E5ED805-ABA6-49C3-8F9A-2B8C889C4FA8}");
     if (status == ERROR_SUCCESS) status = writeString(apoKey, L"APOInterface3", L"{5FA00F27-ADD6-499A-8A9D-6B98521FA75B}");
+    if (status == ERROR_SUCCESS) status = writeString(apoKey, L"APOInterface4", L"{BAFE99D2-7436-44CE-9E0E-4D89AFBFFF56}");
 
     RegCloseKey(apoKey);
     if (status != ERROR_SUCCESS) {

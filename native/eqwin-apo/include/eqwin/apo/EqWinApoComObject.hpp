@@ -27,7 +27,7 @@ void decrementDllLockCount() noexcept;
 class EqWinApoComObject final : public IAudioProcessingObject,
                                 public IAudioProcessingObjectRT,
                                 public IAudioProcessingObjectConfiguration,
-                                public IAudioSystemEffects {
+                                public IAudioSystemEffects2 {
 public:
     EqWinApoComObject() noexcept;
 
@@ -67,6 +67,12 @@ public:
         APO_CONNECTION_PROPERTY** ppOutputConnections) override;
     UINT32 STDMETHODCALLTYPE CalcInputFrames(UINT32 u32OutputFrameCount) override;
     UINT32 STDMETHODCALLTYPE CalcOutputFrames(UINT32 u32InputFrameCount) override;
+
+    // IAudioSystemEffects2
+    HRESULT STDMETHODCALLTYPE GetEffectsList(
+        LPGUID* ppEffectsIds,
+        UINT* pcEffects,
+        HANDLE Event) override;
 
 private:
     ~EqWinApoComObject() noexcept;

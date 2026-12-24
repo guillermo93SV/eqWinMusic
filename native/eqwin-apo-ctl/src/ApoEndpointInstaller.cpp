@@ -55,19 +55,28 @@ bool ApoEndpointInstaller::isAttachedToEndpoint(const std::wstring& deviceGuid) 
         return false;
     }
 
-    wchar_t valueBuf[256]{};
-    DWORD bytes = sizeof(valueBuf);
-    DWORD type = 0u;
-    const LONG status = RegQueryValueExW(
-        fxKey, FxPropertiesBackupStore::kPostMixEffectClsid, nullptr,
-        &type, reinterpret_cast<LPBYTE>(valueBuf), &bytes);
-    RegCloseKey(fxKey);
+    const std::wstring targetClsid = toLowerCopy(eqwin::apo::kEqWinGfxApoClsidString);
+    const wchar_t* keysToCheck[] = {
+        FxPropertiesBackupStore::kEndpointEffectClsid,
+        FxPropertiesBackupStore::kPostMixEffectClsid
+    };
 
-    if (status != ERROR_SUCCESS || type != REG_SZ) {
-        return false;
+    bool attached = false;
+    for (const wchar_t* keyName : keysToCheck) {
+        wchar_t valueBuf[256]{};
+        DWORD bytes = sizeof(valueBuf);
+        DWORD type = 0u;
+        if (RegQueryValueExW(fxKey, keyName, nullptr, &type,
+                             reinterpret_cast<LPBYTE>(valueBuf), &bytes) == ERROR_SUCCESS &&
+            type == REG_SZ &&
+            toLowerCopy(valueBuf) == targetClsid) {
+            attached = true;
+            break;
+        }
     }
 
-    return toLowerCopy(valueBuf) == toLowerCopy(eqwin::apo::kEqWinGfxApoClsidString);
+    RegCloseKey(fxKey);
+    return attached;
 }
 
 bool ApoEndpointInstaller::attachToEndpoint(const std::wstring& deviceGuid,
@@ -87,7 +96,7 @@ bool ApoEndpointInstaller::attachToEndpoint(const std::wstring& deviceGuid,
 
     HKEY fxKey = nullptr;
     const std::wstring regPath = FxPropertiesBackupStore::fxPropertiesRegistryPath(normGuid);
-    LONG status = RegOpenKeyExW(HKEY_LOCAL_MACHINE, regPath.c_str(), 0u, KEY_SET_VALUE, &fxKey);
+    LONG status = RegOpenKeyExW(HKEY_LOCAL_MACHINE, regPath.c_str(), 0u, KEY_READ | KEY_SET_VALUE, &fxKey);
     if (status != ERROR_SUCCESS) {
         outError = (status == ERROR_ACCESS_DENIED)
                        ? L"Access denied opening FxProperties (run elevated as Administrator; note SYSTEM/TrustedInstaller ownership may require key ACL adjustment)."
@@ -95,20 +104,39 @@ bool ApoEndpointInstaller::attachToEndpoint(const std::wstring& deviceGuid,
         return false;
     }
 
-    const std::wstring clsid(eqwin::apo::kEqWinGfxApoClsidString);
-    const DWORD bytes = static_cast<DWORD>((clsid.size() + 1u) * sizeof(wchar_t));
-    status = RegSetValueExW(
-        fxKey, FxPropertiesBackupStore::kPostMixEffectClsid, 0u, REG_SZ,
-        reinterpret_cast<const BYTE*>(clsid.c_str()), bytes);
+    // Detect whether this endpoint uses modern SFX/MFX/EFX (Windows 10/11) or legacy LFX/GFX.
+    DWORD probeType = 0u;
+    const bool usesModernSfxMfx =
+        (RegQueryValueExW(fxKey, FxPropertiesBackupStore::kStreamEffectClsid, nullptr, &probeType, nullptr, nullptr) == ERROR_SUCCESS) ||
+        (RegQueryValueExW(fxKey, FxPropertiesBackupStore::kModeEffectClsid, nullptr, &probeType, nullptr, nullptr) == ERROR_SUCCESS);
 
-    if (status == ERROR_SUCCESS) {
-        // Clear conflicting EFX key after backing it up so Windows loads our PostMix GFX APO.
-        (void)RegDeleteValueW(fxKey, FxPropertiesBackupStore::kEndpointEffectClsid);
+    const std::wstring clsid(eqwin::apo::kEqWinGfxApoClsidString);
+    const DWORD clsidBytes = static_cast<DWORD>((clsid.size() + 1u) * sizeof(wchar_t));
+
+    if (usesModernSfxMfx) {
+        // Windows 10/11 modern endpoint: attach to EFX slot (,7) + DEFAULT processing mode.
+        status = RegSetValueExW(
+            fxKey, FxPropertiesBackupStore::kEndpointEffectClsid, 0u, REG_SZ,
+            reinterpret_cast<const BYTE*>(clsid.c_str()), clsidBytes);
+
+        if (status == ERROR_SUCCESS) {
+            std::wstring multiMode(FxPropertiesBackupStore::kDefaultProcessingModeGuid);
+            multiMode.push_back(L'\0'); // double-null terminated REG_MULTI_SZ
+            const DWORD modeBytes = static_cast<DWORD>((multiMode.size() + 1u) * sizeof(wchar_t));
+            status = RegSetValueExW(
+                fxKey, FxPropertiesBackupStore::kEfxProcessingModes, 0u, REG_MULTI_SZ,
+                reinterpret_cast<const BYTE*>(multiMode.c_str()), modeBytes);
+        }
+    } else {
+        // Legacy endpoint: attach to PostMix GFX slot (,2).
+        status = RegSetValueExW(
+            fxKey, FxPropertiesBackupStore::kPostMixEffectClsid, 0u, REG_SZ,
+            reinterpret_cast<const BYTE*>(clsid.c_str()), clsidBytes);
     }
 
     RegCloseKey(fxKey);
     if (status != ERROR_SUCCESS) {
-        outError = L"Failed setting PKEY_FX_PostMixEffectClsid (Win32 error " + std::to_wstring(status) + L").";
+        outError = L"Failed writing APO endpoint effect CLSID (Win32 error " + std::to_wstring(status) + L").";
         return false;
     }
 
@@ -143,11 +171,14 @@ bool ApoEndpointInstaller::detachFromEndpoint(const std::wstring& deviceGuid,
         return false;
     }
 
-    const LONG delStatus = RegDeleteValueW(fxKey, FxPropertiesBackupStore::kPostMixEffectClsid);
+    const LONG delPost = RegDeleteValueW(fxKey, FxPropertiesBackupStore::kPostMixEffectClsid);
+    const LONG delEfx = RegDeleteValueW(fxKey, FxPropertiesBackupStore::kEndpointEffectClsid);
+    const LONG delModes = RegDeleteValueW(fxKey, FxPropertiesBackupStore::kEfxProcessingModes);
     RegCloseKey(fxKey);
 
-    if (delStatus != ERROR_SUCCESS && delStatus != ERROR_FILE_NOT_FOUND) {
-        outError = L"Failed deleting PKEY_FX_PostMixEffectClsid (Win32 error " + std::to_wstring(delStatus) + L").";
+    auto isOk = [](LONG s) { return s == ERROR_SUCCESS || s == ERROR_FILE_NOT_FOUND; };
+    if (!isOk(delPost) || !isOk(delEfx) || !isOk(delModes)) {
+        outError = L"Failed deleting APO effect keys from FxProperties.";
         return false;
     }
     return true;

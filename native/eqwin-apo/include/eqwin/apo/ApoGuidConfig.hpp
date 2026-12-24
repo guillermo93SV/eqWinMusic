@@ -39,7 +39,7 @@ inline constexpr CLSID kEqWinGfxApoClsid = {
     {0x9Au, 0x14u, 0x3Cu, 0x8Bu, 0x2Du, 0x6Eu, 0x1Fu, 0x05u}
 };
 
-inline constexpr uint32_t kEqWinApoInterfaceCount = 4u;
+inline constexpr uint32_t kEqWinApoInterfaceCount = 5u;
 
 inline constexpr APO_FLAG kEqWinApoFlags = static_cast<APO_FLAG>(
     APO_FLAG_INPLACE |
@@ -73,6 +73,7 @@ inline constexpr APO_FLAG kEqWinApoFlags = static_cast<APO_FLAG>(
     props->iidAPOInterfaceList[1] = __uuidof(IAudioProcessingObjectRT);
     props->iidAPOInterfaceList[2] = __uuidof(IAudioProcessingObjectConfiguration);
     props->iidAPOInterfaceList[3] = __uuidof(IAudioSystemEffects);
+    props->iidAPOInterfaceList[4] = __uuidof(IAudioSystemEffects2);
     return props;
 }
 

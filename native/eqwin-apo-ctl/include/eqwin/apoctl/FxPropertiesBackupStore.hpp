@@ -25,13 +25,16 @@ public:
     static constexpr const wchar_t* kStreamEffectClsid = L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},5";
     static constexpr const wchar_t* kModeEffectClsid = L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},6";
     static constexpr const wchar_t* kEndpointEffectClsid = L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},7";
+    static constexpr const wchar_t* kEfxProcessingModes = L"{d3993a3f-99c2-4402-b5ec-a92a0367664b},7";
+    static constexpr const wchar_t* kDefaultProcessingModeGuid = L"{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}";
 
-    static constexpr std::array<const wchar_t*, 5> kTrackedFxKeys = {
+    static constexpr std::array<const wchar_t*, 6> kTrackedFxKeys = {
         kPreMixEffectClsid,
         kPostMixEffectClsid,
         kStreamEffectClsid,
         kModeEffectClsid,
-        kEndpointEffectClsid
+        kEndpointEffectClsid,
+        kEfxProcessingModes
     };
 
     [[nodiscard]] static std::wstring fxPropertiesRegistryPath(const std::wstring& deviceGuid);

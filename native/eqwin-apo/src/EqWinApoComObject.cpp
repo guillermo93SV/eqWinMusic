@@ -77,6 +77,8 @@ HRESULT STDMETHODCALLTYPE EqWinApoComObject::QueryInterface(REFIID riid, void** 
         *ppvObject = static_cast<IAudioProcessingObjectConfiguration*>(this);
     } else if (IsEqualIID(riid, __uuidof(IAudioSystemEffects))) {
         *ppvObject = static_cast<IAudioSystemEffects*>(this);
+    } else if (IsEqualIID(riid, __uuidof(IAudioSystemEffects2))) {
+        *ppvObject = static_cast<IAudioSystemEffects2*>(this);
     } else {
         return E_NOINTERFACE;
     }
@@ -252,6 +254,19 @@ UINT32 STDMETHODCALLTYPE EqWinApoComObject::CalcInputFrames(UINT32 u32OutputFram
 
 UINT32 STDMETHODCALLTYPE EqWinApoComObject::CalcOutputFrames(UINT32 u32InputFrameCount) {
     return u32InputFrameCount;
+}
+
+HRESULT STDMETHODCALLTYPE EqWinApoComObject::GetEffectsList(
+    LPGUID* ppEffectsIds,
+    UINT* pcEffects,
+    HANDLE Event) {
+    (void)Event;
+    if (ppEffectsIds == nullptr || pcEffects == nullptr) {
+        return E_POINTER;
+    }
+    *ppEffectsIds = nullptr;
+    *pcEffects = 0u;
+    return S_OK;
 }
 
 HRESULT EqWinApoComObject::validateFormatPair(
