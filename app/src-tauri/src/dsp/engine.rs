@@ -91,19 +91,29 @@ impl RealtimeDspEngine {
         }
 
         let needs_crossfade = self.bypass || (self.wet_mix.current() - 1.0).abs() > 1e-6;
-        let can_crossfade = needs_crossfade && self.dry_scratch.len() >= sample_count;
-        if can_crossfade {
+        let needs_dry_copy = (needs_crossfade || self.epicenter.is_enabled())
+            && self.dry_scratch.len() >= sample_count;
+        if needs_dry_copy {
             self.dry_scratch[..sample_count].copy_from_slice(&interleaved[..sample_count]);
         }
 
         self.gain_stage.process_block(interleaved, frames, channels);
-        self.epicenter.process_block(interleaved, frames, channels);
         self.eq_rack.process_block(interleaved, frames, channels);
+        self.epicenter.process_block_with_detector(
+            interleaved,
+            if needs_dry_copy {
+                Some(&self.dry_scratch[..sample_count])
+            } else {
+                None
+            },
+            frames,
+            channels,
+        );
         self.balance_stage
             .process_block(interleaved, frames, channels);
         self.limiter.process_block(interleaved, frames, channels);
 
-        if can_crossfade {
+        if needs_crossfade && needs_dry_copy {
             for frame in 0..frames {
                 let wet = self.wet_mix.next() as f32;
                 let dry_w = 1.0 - wet;
