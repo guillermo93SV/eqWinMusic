@@ -10,6 +10,7 @@ pub mod loopback_capturer;
 pub mod passthrough_engine;
 pub mod session_mixer;
 pub mod spectrum_service;
+pub mod volume_sync;
 
 pub use apo_status::{ApoStatusInspector, WindowsApoStatusInspector, EQWIN_APO_CLSID};
 pub use capture_provider::{
@@ -27,3 +28,4 @@ pub use loopback_capturer::WasapiLoopbackCapturer;
 pub use passthrough_engine::WasapiPassthroughEngine;
 pub use session_mixer::{AppSessionMixer, WasapiSessionMixer};
 pub use spectrum_service::{LiveSpectrumService, SPECTRUM_FRAME_EVENT};
+pub use volume_sync::{RoutedEndpointVolume, VolumeSyncService, MASTER_VOLUME_CHANGED_EVENT};

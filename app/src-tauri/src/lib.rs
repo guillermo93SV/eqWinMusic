@@ -12,9 +12,10 @@ use std::sync::Arc;
 use tauri::Manager;
 
 use crate::audio::{
-    ApoStatusInspector, CaptureDeviceProvider, LiveSpectrumService, TauriDeviceChangeListener,
-    WasapiCaptureProvider, WasapiDeviceProvider, WasapiDeviceWatcher, WasapiEndpointVolume,
-    WasapiPassthroughEngine, WasapiSessionMixer, WindowsApoStatusInspector,
+    ApoStatusInspector, CaptureDeviceProvider, EndpointVolumeController, LiveSpectrumService,
+    RoutedEndpointVolume, TauriDeviceChangeListener, VolumeSyncService, WasapiCaptureProvider,
+    WasapiDeviceProvider, WasapiDeviceWatcher, WasapiEndpointVolume, WasapiPassthroughEngine,
+    WasapiSessionMixer, WindowsApoStatusInspector,
 };
 use crate::commands::audio_commands;
 use crate::controller::EqController;
@@ -29,6 +30,7 @@ pub struct ProductionServices {
     pub apo_inspector: Arc<dyn ApoStatusInspector>,
     pub spectrum_service: Arc<LiveSpectrumService>,
     pub passthrough_engine: Arc<WasapiPassthroughEngine>,
+    pub volume_sync: Arc<VolumeSyncService>,
 }
 
 /// Composition root assembling production WASAPI, IPC, DSP, FFT, and JSON repository implementations.
@@ -36,7 +38,7 @@ pub fn build_production_services() -> ProductionServices {
     let device_provider = Arc::new(WasapiDeviceProvider::new());
     let capture_provider: Arc<dyn CaptureDeviceProvider> = Arc::new(WasapiCaptureProvider::new());
     let session_mixer = Arc::new(WasapiSessionMixer::new());
-    let endpoint_volume = Arc::new(WasapiEndpointVolume::new());
+    let raw_endpoint_volume = Arc::new(WasapiEndpointVolume::new());
     let shm_bridge: Arc<dyn DspBridge> = Arc::new(SharedMemoryDspBridge::new_default());
     let preset_repository = Arc::new(JsonPresetRepository::default_appdata());
 
@@ -45,6 +47,15 @@ pub fn build_production_services() -> ProductionServices {
         device_provider.clone(),
         capture_provider.clone(),
         spectrum_service.clone(),
+    ));
+
+    let endpoint_volume: Arc<dyn EndpointVolumeController> = Arc::new(RoutedEndpointVolume::new(
+        raw_endpoint_volume.clone(),
+        passthrough_engine.clone(),
+    ));
+    let volume_sync = Arc::new(VolumeSyncService::new(
+        raw_endpoint_volume,
+        passthrough_engine.clone(),
     ));
 
     // Fan-out DSP state updates simultaneously to SharedMemoryDspBridge (APO) and WasapiPassthroughEngine
@@ -71,6 +82,7 @@ pub fn build_production_services() -> ProductionServices {
         apo_inspector,
         spectrum_service,
         passthrough_engine,
+        volume_sync,
     }
 }
 
@@ -81,6 +93,7 @@ pub fn run() {
     let controller_for_setup = Arc::clone(&services.controller);
     let spectrum_for_setup = Arc::clone(&services.spectrum_service);
     let passthrough_for_setup = Arc::clone(&services.passthrough_engine);
+    let volume_sync_for_setup = Arc::clone(&services.volume_sync);
 
     tauri::Builder::default()
         .manage(services.controller)
@@ -88,6 +101,7 @@ pub fn run() {
         .manage(services.apo_inspector)
         .manage(services.spectrum_service)
         .manage(services.passthrough_engine)
+        .manage(services.volume_sync)
         .setup(move |app| {
             let handle = app.handle();
             TrayManager::install(handle)?;
@@ -100,6 +114,9 @@ pub fn run() {
 
             // Auto-start real-time WASAPI pass-through if VB-Cable + physical speakers are ready
             passthrough_for_setup.try_autostart();
+
+            // Mirror Windows keyboard/taskbar volume changes on CABLE Input <-> physical speakers
+            volume_sync_for_setup.start(handle.clone());
 
             let listener = Arc::new(TauriDeviceChangeListener::new(
                 handle.clone(),

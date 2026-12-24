@@ -99,6 +99,14 @@ export class TauriAudioGateway implements IAudioGateway {
     });
   }
 
+  async subscribeToMasterVolumeChanged(
+    callback: (vol: MasterVolumeDto) => void,
+  ): Promise<UnsubscribeFn> {
+    return listen<MasterVolumeDto>('eqwin://master-volume-changed', (event) => {
+      callback(event.payload);
+    });
+  }
+
   async getDspState(): Promise<DspStateDto> {
     return invoke<DspStateDto>('get_dsp_state');
   }

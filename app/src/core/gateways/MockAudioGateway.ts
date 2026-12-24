@@ -310,6 +310,12 @@ export class MockAudioGateway implements IAudioGateway {
     };
   }
 
+  async subscribeToMasterVolumeChanged(
+    _callback: (vol: MasterVolumeDto) => void,
+  ): Promise<UnsubscribeFn> {
+    return () => {};
+  }
+
   async getDspState(): Promise<DspStateDto> {
     return structuredClone(this.dspState);
   }

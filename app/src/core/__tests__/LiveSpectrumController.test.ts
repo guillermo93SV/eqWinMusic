@@ -35,6 +35,7 @@ function createControlledGateway() {
     },
     subscribeToDevicesChanged: (cb) => base.subscribeToDevicesChanged(cb),
     subscribeToDspStateChanged: (cb) => base.subscribeToDspStateChanged(cb),
+    subscribeToMasterVolumeChanged: (cb) => base.subscribeToMasterVolumeChanged(cb),
     getDspState: () => base.getDspState(),
     applyDspState: (state) => base.applyDspState(state),
     listPresets: () => base.listPresets(),

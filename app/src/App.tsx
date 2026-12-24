@@ -146,13 +146,19 @@ export function App() {
         setProfile(EqProfileModel.fromDto(externalDto));
       });
 
+      const unsubMasterVol = await gateway.subscribeToMasterVolumeChanged((nextVol) => {
+        if (!active) return;
+        setMasterVolume(nextVol);
+      });
+
       if (!active) {
         unsubDevices();
         unsubDsp();
+        unsubMasterVol();
         spectrumController.stop();
         return;
       }
-      unsubs.push(unsubDevices, unsubDsp);
+      unsubs.push(unsubDevices, unsubDsp, unsubMasterVol);
     }
 
     void bootstrap();

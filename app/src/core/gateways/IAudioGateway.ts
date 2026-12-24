@@ -36,6 +36,7 @@ export interface IAudioGateway {
   subscribeToSpectrum(callback: (frame: SpectrumFrameDto) => void): Promise<UnsubscribeFn>;
   subscribeToDevicesChanged(callback: (devices: AudioDeviceDto[]) => void): Promise<UnsubscribeFn>;
   subscribeToDspStateChanged(callback: (state: DspStateDto) => void): Promise<UnsubscribeFn>;
+  subscribeToMasterVolumeChanged(callback: (vol: MasterVolumeDto) => void): Promise<UnsubscribeFn>;
   getDspState(): Promise<DspStateDto>;
   applyDspState(state: DspStateDto): Promise<void>;
   listPresets(): Promise<PresetDto[]>;
