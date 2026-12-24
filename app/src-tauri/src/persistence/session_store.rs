@@ -215,7 +215,9 @@ impl SessionStore for InMemorySessionStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::models::{ChannelMask, EpicenterDto, EqBandDto, EqMode, FilterType};
+    use crate::domain::models::{
+        ChannelMask, EpicenterDto, EqBandDto, EqMode, FilterType, InputLevelerDto,
+    };
     use uuid::Uuid;
 
     fn sample_session(preamp_db: f32, device_id: Option<&str>) -> PersistedSession {
@@ -238,6 +240,7 @@ mod tests {
                     enabled: true,
                 }],
                 epicenter: EpicenterDto::default(),
+                input_leveler: InputLevelerDto::default(),
             },
             preferred_render_device_id: device_id.map(ToOwned::to_owned),
         }

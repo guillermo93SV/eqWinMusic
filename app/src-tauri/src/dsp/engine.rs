@@ -1,14 +1,16 @@
 use crate::domain::models::DspStateDto;
 use crate::dsp::epicenter::EpicenterBassStage;
 use crate::dsp::equalizer_rack::EqualizerRack;
+use crate::dsp::input_leveler::InputLevelerStage;
 use crate::dsp::processor::AudioProcessor;
 use crate::dsp::smoother::ParameterSmoother;
 use crate::dsp::stages::{GainStage, StereoBalanceStage, TransparentBassLimiter};
 
 /// Real-time OOP DSP signal chain facade:
-/// `GainStage -> EpicenterBassStage -> EqualizerRack -> StereoBalanceStage -> TransparentBassLimiter`
+/// `InputLevelerStage -> GainStage -> EqualizerRack -> EpicenterBassStage -> StereoBalanceStage -> TransparentBassLimiter`
 /// with click-free bypass crossfade and zero allocations in `process_block`.
 pub struct RealtimeDspEngine {
+    input_leveler: InputLevelerStage,
     gain_stage: GainStage,
     epicenter: EpicenterBassStage,
     eq_rack: EqualizerRack,
@@ -16,7 +18,8 @@ pub struct RealtimeDspEngine {
     limiter: TransparentBassLimiter,
     wet_mix: ParameterSmoother,
     bypass: bool,
-    dry_scratch: Vec<f32>,
+    raw_dry_scratch: Vec<f32>,
+    epicenter_det_scratch: Vec<f32>,
 }
 
 impl Default for RealtimeDspEngine {
@@ -28,6 +31,7 @@ impl Default for RealtimeDspEngine {
 impl RealtimeDspEngine {
     pub fn new() -> Self {
         Self {
+            input_leveler: InputLevelerStage::new(),
             gain_stage: GainStage::new(),
             epicenter: EpicenterBassStage::new(),
             eq_rack: EqualizerRack::new(),
@@ -35,24 +39,28 @@ impl RealtimeDspEngine {
             limiter: TransparentBassLimiter::new(),
             wet_mix: ParameterSmoother::new(1.0),
             bypass: false,
-            dry_scratch: Vec::new(),
+            raw_dry_scratch: Vec::new(),
+            epicenter_det_scratch: Vec::new(),
         }
     }
 
     /// Pre-allocates scratch memory and prepares every stage for the stream format.
     pub fn prepare(&mut self, sample_rate: f64, channels: usize, max_frames: usize) {
+        self.input_leveler.prepare(sample_rate, channels);
         self.gain_stage.prepare(sample_rate, channels);
         self.epicenter.prepare(sample_rate, channels);
         self.eq_rack.prepare(sample_rate, channels);
         self.balance_stage.prepare(sample_rate, channels);
         self.limiter.prepare(sample_rate, channels);
         self.wet_mix.configure(sample_rate, 8.0);
-        self.dry_scratch
-            .resize(max_frames.max(1024) * channels.max(1), 0.0);
+        let scratch_len = max_frames.max(1024) * channels.max(1);
+        self.raw_dry_scratch.resize(scratch_len, 0.0);
+        self.epicenter_det_scratch.resize(scratch_len, 0.0);
     }
 
     /// Clears all internal filter and envelope states without reallocating.
     pub fn reset(&mut self) {
+        self.input_leveler.reset();
         self.gain_stage.reset();
         self.epicenter.reset();
         self.eq_rack.reset();
@@ -66,6 +74,7 @@ impl RealtimeDspEngine {
         let safe = state.sanitized();
         self.bypass = safe.bypass;
         self.wet_mix.set_target(if safe.bypass { 0.0 } else { 1.0 });
+        self.input_leveler.configure(&safe.input_leveler);
         self.gain_stage.set_gain_db(safe.preamp_db as f64);
         self.epicenter.configure(&safe.epicenter);
         self.eq_rack.configure_bands(&safe.bands);
@@ -91,18 +100,29 @@ impl RealtimeDspEngine {
         }
 
         let needs_crossfade = self.bypass || (self.wet_mix.current() - 1.0).abs() > 1e-6;
-        let needs_dry_copy = (needs_crossfade || self.epicenter.is_enabled())
-            && self.dry_scratch.len() >= sample_count;
-        if needs_dry_copy {
-            self.dry_scratch[..sample_count].copy_from_slice(&interleaved[..sample_count]);
+        let can_crossfade = needs_crossfade && self.raw_dry_scratch.len() >= sample_count;
+        if can_crossfade {
+            self.raw_dry_scratch[..sample_count].copy_from_slice(&interleaved[..sample_count]);
+        }
+
+        // 1. Input Auto-Leveler runs FIRST so quiet songs feed consistent energy to EQ & Epicenter
+        self.input_leveler
+            .process_block(interleaved, frames, channels);
+
+        // Snapshot leveled signal for Epicenter detector before Preamp / EQ
+        let has_epicenter_det =
+            self.epicenter.is_enabled() && self.epicenter_det_scratch.len() >= sample_count;
+        if has_epicenter_det {
+            self.epicenter_det_scratch[..sample_count]
+                .copy_from_slice(&interleaved[..sample_count]);
         }
 
         self.gain_stage.process_block(interleaved, frames, channels);
         self.eq_rack.process_block(interleaved, frames, channels);
         self.epicenter.process_block_with_detector(
             interleaved,
-            if needs_dry_copy {
-                Some(&self.dry_scratch[..sample_count])
+            if has_epicenter_det {
+                Some(&self.epicenter_det_scratch[..sample_count])
             } else {
                 None
             },
@@ -113,14 +133,14 @@ impl RealtimeDspEngine {
             .process_block(interleaved, frames, channels);
         self.limiter.process_block(interleaved, frames, channels);
 
-        if needs_crossfade && needs_dry_copy {
+        if can_crossfade {
             for frame in 0..frames {
                 let wet = self.wet_mix.next() as f32;
                 let dry_w = 1.0 - wet;
                 let base = frame * channels;
                 for ch in 0..channels {
                     let idx = base + ch;
-                    interleaved[idx] = self.dry_scratch[idx] * dry_w + interleaved[idx] * wet;
+                    interleaved[idx] = self.raw_dry_scratch[idx] * dry_w + interleaved[idx] * wet;
                 }
             }
         }
@@ -135,6 +155,16 @@ impl RealtimeDspEngine {
     pub fn epicenter_gain_reduction_db(&self) -> f32 {
         self.epicenter.current_gain_reduction_db()
     }
+
+    /// Returns the live short-term input RMS loudness in dBFS (`[-60.0, 0.0]`).
+    pub fn input_rms_dbfs(&self) -> f32 {
+        self.input_leveler.input_rms_dbfs()
+    }
+
+    /// Returns the signed gain currently applied by the Input Auto-Leveler in dB.
+    pub fn input_leveler_gain_db(&self) -> f32 {
+        self.input_leveler.current_gain_db()
+    }
 }
 
 #[cfg(test)]
@@ -142,7 +172,9 @@ mod tests {
     use std::f32::consts::PI;
 
     use super::*;
-    use crate::domain::models::{ChannelMask, EpicenterDto, EqBandDto, EqMode, FilterType};
+    use crate::domain::models::{
+        ChannelMask, EpicenterDto, EqBandDto, EqMode, FilterType, InputLevelerDto,
+    };
     use crate::dsp::resampler::LinearResampler;
 
     fn generate_stereo_sine(freq_hz: f32, sample_rate: f32, frames: usize, amp: f32) -> Vec<f32> {
@@ -185,6 +217,7 @@ mod tests {
                 enabled: true,
             }],
             epicenter: EpicenterDto::default(),
+            input_leveler: InputLevelerDto::default(),
         };
         engine.apply_state(&state);
 
@@ -222,6 +255,7 @@ mod tests {
             active_preset_id: None,
             bands: vec![],
             epicenter: EpicenterDto::default(),
+            input_leveler: InputLevelerDto::default(),
         };
         engine.apply_state(&state);
 

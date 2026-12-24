@@ -57,6 +57,8 @@ export interface EngineStatusDto {
   sampleRateHz: number;
   limiterGainReductionDb: number;
   epicenterGrDb?: number;
+  inputRmsDbfs?: number;
+  inputLevelerGainDb?: number;
   lastError: string | null;
   idleStandby?: boolean;
 }
@@ -105,6 +107,15 @@ export interface EpicenterDto {
   outputCeilingDb?: number;
 }
 
+export type LevelerSpeed = 'gentle' | 'normal' | 'fast';
+
+export interface InputLevelerDto {
+  enabled: boolean;
+  targetDbfs: number;
+  maxBoostDb: number;
+  speed: LevelerSpeed;
+}
+
 export interface DspStateDto {
   bypass: boolean;
   preampDb: number;
@@ -114,6 +125,7 @@ export interface DspStateDto {
   activePresetId: string | null;
   bands: EqBandDto[];
   epicenter?: EpicenterDto;
+  inputLeveler?: InputLevelerDto;
 }
 
 export type PresetCategory = 'factory' | 'user' | 'autoeq';

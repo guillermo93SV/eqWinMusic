@@ -222,6 +222,83 @@ pub const MIN_EPICENTER_OUTPUT_CEILING_DB: f32 = -12.0;
 pub const MAX_EPICENTER_OUTPUT_CEILING_DB: f32 = 0.0;
 pub const DEFAULT_EPICENTER_OUTPUT_CEILING_DB: f32 = -3.0;
 
+pub const MIN_INPUT_LEVELER_TARGET_DBFS: f32 = -20.0;
+pub const MAX_INPUT_LEVELER_TARGET_DBFS: f32 = -10.0;
+pub const DEFAULT_INPUT_LEVELER_TARGET_DBFS: f32 = -14.0;
+pub const MIN_INPUT_LEVELER_MAX_BOOST_DB: f32 = 0.0;
+pub const MAX_INPUT_LEVELER_MAX_BOOST_DB: f32 = 14.0;
+pub const DEFAULT_INPUT_LEVELER_MAX_BOOST_DB: f32 = 9.0;
+pub const DEFAULT_SILENT_DBFS: f32 = -60.0;
+
+fn default_input_leveler_target_dbfs() -> f32 {
+    DEFAULT_INPUT_LEVELER_TARGET_DBFS
+}
+
+fn default_input_leveler_max_boost_db() -> f32 {
+    DEFAULT_INPUT_LEVELER_MAX_BOOST_DB
+}
+
+fn default_silent_dbfs() -> f32 {
+    DEFAULT_SILENT_DBFS
+}
+
+/// Ballistic speed profile for the real-time Input Auto-Leveler.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LevelerSpeed {
+    Gentle,
+    #[default]
+    Normal,
+    Fast,
+}
+
+/// Real-time Input Auto-Leveler / Loudness Normalizer configuration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InputLevelerDto {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_input_leveler_target_dbfs")]
+    pub target_dbfs: f32,
+    #[serde(default = "default_input_leveler_max_boost_db")]
+    pub max_boost_db: f32,
+    #[serde(default)]
+    pub speed: LevelerSpeed,
+}
+
+impl Default for InputLevelerDto {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            target_dbfs: DEFAULT_INPUT_LEVELER_TARGET_DBFS,
+            max_boost_db: DEFAULT_INPUT_LEVELER_MAX_BOOST_DB,
+            speed: LevelerSpeed::Normal,
+        }
+    }
+}
+
+impl InputLevelerDto {
+    /// Returns a clamped, NaN-free copy safe to apply to the real-time audio engine.
+    pub fn sanitized(&self) -> Self {
+        Self {
+            enabled: self.enabled,
+            target_dbfs: sanitize_clamped(
+                self.target_dbfs,
+                DEFAULT_INPUT_LEVELER_TARGET_DBFS,
+                MIN_INPUT_LEVELER_TARGET_DBFS,
+                MAX_INPUT_LEVELER_TARGET_DBFS,
+            ),
+            max_boost_db: sanitize_clamped(
+                self.max_boost_db,
+                DEFAULT_INPUT_LEVELER_MAX_BOOST_DB,
+                MIN_INPUT_LEVELER_MAX_BOOST_DB,
+                MAX_INPUT_LEVELER_MAX_BOOST_DB,
+            ),
+            speed: self.speed,
+        }
+    }
+}
+
 fn default_epicenter_leveler_enabled() -> bool {
     true
 }
@@ -309,6 +386,8 @@ pub struct DspStateDto {
     pub bands: Vec<EqBandDto>,
     #[serde(default)]
     pub epicenter: EpicenterDto,
+    #[serde(default)]
+    pub input_leveler: InputLevelerDto,
 }
 
 impl Default for DspStateDto {
@@ -376,6 +455,7 @@ impl DspStateDto {
                 .map(EqBandDto::sanitized)
                 .collect(),
             epicenter: self.epicenter.sanitized(),
+            input_leveler: self.input_leveler.sanitized(),
         }
     }
 }
@@ -537,6 +617,10 @@ pub struct EngineStatusDto {
     pub limiter_gain_reduction_db: f32,
     #[serde(default)]
     pub epicenter_gr_db: f32,
+    #[serde(default = "default_silent_dbfs")]
+    pub input_rms_dbfs: f32,
+    #[serde(default)]
+    pub input_leveler_gain_db: f32,
     #[serde(default)]
     pub idle_standby: bool,
     pub last_error: Option<String>,
@@ -554,6 +638,8 @@ impl Default for EngineStatusDto {
             sample_rate_hz: 48_000,
             limiter_gain_reduction_db: 0.0,
             epicenter_gr_db: 0.0,
+            input_rms_dbfs: DEFAULT_SILENT_DBFS,
+            input_leveler_gain_db: 0.0,
             idle_standby: false,
             last_error: None,
         }
@@ -653,6 +739,29 @@ mod tests {
         let parsed: EpicenterDto = serde_json::from_str(legacy_json).expect("legacy json parses");
         assert!(parsed.leveler_enabled);
         assert_eq!(parsed.output_ceiling_db, DEFAULT_EPICENTER_OUTPUT_CEILING_DB);
+    }
+
+    #[test]
+    fn input_leveler_dto_sanitizes_and_defaults_compatibly() {
+        let dirty = InputLevelerDto {
+            enabled: true,
+            target_dbfs: f32::NAN,
+            max_boost_db: 30.0,
+            speed: LevelerSpeed::Fast,
+        };
+        let clean = dirty.sanitized();
+        assert!(clean.enabled);
+        assert_eq!(clean.target_dbfs, DEFAULT_INPUT_LEVELER_TARGET_DBFS);
+        assert_eq!(clean.max_boost_db, MAX_INPUT_LEVELER_MAX_BOOST_DB);
+        assert_eq!(clean.speed, LevelerSpeed::Fast);
+
+        let empty_json = "{}";
+        let parsed: InputLevelerDto =
+            serde_json::from_str(empty_json).expect("empty json uses defaults");
+        assert!(!parsed.enabled);
+        assert_eq!(parsed.target_dbfs, -14.0);
+        assert_eq!(parsed.max_boost_db, 9.0);
+        assert_eq!(parsed.speed, LevelerSpeed::Normal);
     }
 
     #[test]

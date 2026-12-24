@@ -146,6 +146,8 @@ export class MockAudioGateway implements IAudioGateway {
     sampleRateHz: 48000,
     limiterGainReductionDb: 0,
     epicenterGrDb: 0,
+    inputRmsDbfs: -60,
+    inputLevelerGainDb: 0,
     lastError: null,
     idleStandby: false,
   };
@@ -228,10 +230,13 @@ export class MockAudioGateway implements IAudioGateway {
   }
 
   async getEngineStatus(): Promise<EngineStatusDto> {
+    const inputRmsDbfs = this.computeMockInputRmsDbfs();
     return {
       ...this.engineStatus,
       limiterGainReductionDb: this.computeMockLimiterGrDb(),
       epicenterGrDb: this.computeMockEpicenterGrDb(),
+      inputRmsDbfs,
+      inputLevelerGainDb: this.computeMockInputLevelerGainDb(inputRmsDbfs),
     };
   }
 
@@ -461,6 +466,23 @@ export class MockAudioGateway implements IAudioGateway {
     const ceilingFactor = AudioMath.clamp(1 + Math.abs(ep.outputCeilingDb ?? -3.0) / 8, 1.0, 2.5);
     const pulse = 0.72 + 0.28 * Math.abs(Math.sin(Date.now() / 310));
     return AudioMath.round(Math.min(12, 1.45 * intensityFactor * ceilingFactor * pulse), 1);
+  }
+
+  private computeMockInputRmsDbfs(): number {
+    if (!this.engineStatus.active || this.masterVolume.muted) {
+      return -60;
+    }
+    const wave = Math.sin(Date.now() / 1200) * 1.6;
+    return AudioMath.round(-18.5 + wave, 1);
+  }
+
+  private computeMockInputLevelerGainDb(inputRmsDbfs: number): number {
+    const lvl = this.dspState.inputLeveler;
+    if (!this.engineStatus.active || this.dspState.bypass || !lvl?.enabled || inputRmsDbfs <= -55) {
+      return 0;
+    }
+    const rawDelta = lvl.targetDbfs - inputRmsDbfs;
+    return AudioMath.round(AudioMath.clamp(rawDelta, -12, lvl.maxBoostDb), 1);
   }
 
   private buildMockSpectrumFrame(deltaSec: number): SpectrumFrameDto {

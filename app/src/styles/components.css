@@ -1762,3 +1762,149 @@
   background: var(--bg-panel-elevated);
   color: var(--text-primary);
 }
+
+/* Sprint 6: Input Auto-Leveler Analyzer */
+.leveler-card {
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.leveler-card--active {
+  border-color: var(--accent-border);
+  background: linear-gradient(180deg, rgba(46, 230, 197, 0.07) 0%, var(--bg-panel) 100%);
+}
+
+.leveler-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.leveler-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3f4a5f;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: all 160ms ease;
+}
+
+.leveler-led--on {
+  background: var(--accent);
+  border-color: #ccfbf1;
+  box-shadow: 0 0 10px rgba(46, 230, 197, 0.8);
+}
+
+.leveler-icon {
+  color: var(--accent);
+}
+
+.leveler-rms-pill {
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.value-pill--leveler-boost {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-dim);
+}
+
+.leveler-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.leveler-meter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.leveler-rms-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.leveler-rms-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0ea5e9 0%, #2ee6c5 75%, #f59e0b 94%);
+  transition: width 120ms linear;
+}
+
+.leveler-target-tick {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 2.5px;
+  background: #f8fafc;
+  box-shadow: 0 0 6px rgba(248, 250, 252, 0.85);
+  transform: translateX(-1px);
+  pointer-events: none;
+}
+
+.leveler-gain-row {
+  display: grid;
+  grid-template-columns: 24px 1fr 24px;
+  align-items: center;
+  gap: 6px;
+}
+
+.leveler-gain-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.leveler-gain-zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: rgba(255, 255, 255, 0.35);
+  transform: translateX(-0.75px);
+}
+
+.leveler-gain-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  transition: left 110ms linear, width 110ms linear;
+}
+
+.leveler-gain-fill--boost {
+  background: linear-gradient(90deg, #14b8a6 0%, #2ee6c5 100%);
+}
+
+.leveler-gain-fill--duck {
+  background: linear-gradient(270deg, #f59e0b 0%, #fbbf24 100%);
+}
+
+.leveler-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px 12px;
+}
+
+.leveler-speed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

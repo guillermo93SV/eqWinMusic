@@ -4,6 +4,7 @@ import { BasicEqView } from './components/BasicEqView';
 import { EpicenterPanel } from './components/EpicenterPanel';
 import { GraphicEqView } from './components/GraphicEqView';
 import { HeaderBar } from './components/HeaderBar';
+import { InputLevelerPanel } from './components/InputLevelerPanel';
 import { ModeTabs, type ActiveTab } from './components/ModeTabs';
 import { OutputStagePanel } from './components/OutputStagePanel';
 import { ParametricEqCanvas } from './components/ParametricEqCanvas';
@@ -406,6 +407,13 @@ export function App() {
         onChangeMasterVolume={handleMasterVolumeChange}
         onToggleMasterMute={handleMasterMuteToggle}
         onChangeBalance={(bal) => commitProfile(profile.withBalance(bal))}
+      />
+
+      <InputLevelerPanel
+        inputLeveler={profile.inputLeveler}
+        inputRmsDbfs={engineStatus?.inputRmsDbfs ?? -60}
+        appliedGainDb={engineStatus?.inputLevelerGainDb ?? 0}
+        onChange={(patch) => commitProfile(profile.withInputLeveler(patch))}
       />
 
       <OutputStagePanel

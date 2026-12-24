@@ -2,6 +2,7 @@ import { FrequencyResponseCalculator } from '../dsp/FrequencyResponseCalculator'
 import { AudioMath } from './AudioMath';
 import { EpicenterModel } from './EpicenterModel';
 import { EqBandModel } from './EqBandModel';
+import { InputLevelerModel } from './InputLevelerModel';
 import {
   ADVANCED_ISO_FREQUENCIES,
   ADVANCED_ISO_SPECS,
@@ -23,6 +24,7 @@ import type {
   EqBandDto,
   EqMode,
   FilterType,
+  InputLevelerDto,
   PresetDto,
 } from './AudioTypes';
 
@@ -58,6 +60,7 @@ export class EqProfileModel {
   readonly activePresetId: string | null;
   readonly bands: readonly EqBandModel[];
   readonly epicenter: EpicenterDto;
+  readonly inputLeveler: InputLevelerDto;
 
   constructor(dto: DspStateDto) {
     this.bypass = Boolean(dto.bypass);
@@ -74,6 +77,7 @@ export class EqProfileModel {
       .slice(0, EqProfileModel.MAX_EXPERT_BANDS)
       .map((band) => EqBandModel.fromDto(band));
     this.epicenter = EpicenterModel.normalize(dto.epicenter);
+    this.inputLeveler = InputLevelerModel.normalize(dto.inputLeveler);
   }
 
   static createDefault(mode: EqMode = 'advanced'): EqProfileModel {
@@ -86,6 +90,7 @@ export class EqProfileModel {
       activePresetId: 'factory-flat',
       bands: createDefaultBandsForMode(mode).map((b) => b.toDto()),
       epicenter: EpicenterModel.normalize(),
+      inputLeveler: InputLevelerModel.normalize(),
     });
   }
 
@@ -138,6 +143,13 @@ export class EqProfileModel {
     return new EqProfileModel({
       ...this.toDto(),
       epicenter: EpicenterModel.patch(this.epicenter, patch),
+    });
+  }
+
+  withInputLeveler(patch: Partial<InputLevelerDto>): EqProfileModel {
+    return new EqProfileModel({
+      ...this.toDto(),
+      inputLeveler: InputLevelerModel.patch(this.inputLeveler, patch),
     });
   }
 
@@ -281,6 +293,7 @@ export class EqProfileModel {
       activePresetId: this.activePresetId,
       bands: this.bands.map((b) => b.toDto()),
       epicenter: { ...this.epicenter },
+      inputLeveler: { ...this.inputLeveler },
     };
   }
 }

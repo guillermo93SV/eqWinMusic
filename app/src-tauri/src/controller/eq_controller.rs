@@ -147,6 +147,7 @@ impl EqController {
             active_preset_id: Some(matched.id),
             bands: matched.bands,
             epicenter: current.epicenter,
+            input_leveler: current.input_leveler,
         }
         .sanitized();
 

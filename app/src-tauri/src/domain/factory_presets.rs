@@ -1,6 +1,6 @@
 use crate::domain::models::{
-    ChannelMask, DspStateDto, EpicenterDto, EqBandDto, EqMode, FilterType, PresetCategory,
-    PresetDto, DEFAULT_LIMITER_CEILING_DB,
+    ChannelMask, DspStateDto, EpicenterDto, EqBandDto, EqMode, FilterType, InputLevelerDto,
+    PresetCategory, PresetDto, DEFAULT_LIMITER_CEILING_DB,
 };
 
 /// ISO 10-band graphic EQ center frequencies in Hz.
@@ -24,6 +24,7 @@ pub fn default_basic_state() -> DspStateDto {
             make_band("basic-treble", 8_000.0, 0.0, 0.71, FilterType::HighShelf),
         ],
         epicenter: EpicenterDto::default(),
+        input_leveler: InputLevelerDto::default(),
     }
 }
 
@@ -42,6 +43,7 @@ pub fn default_advanced_state() -> DspStateDto {
         active_preset_id: Some("factory-flat".to_string()),
         bands: build_ten_bands([0.0; 10]),
         epicenter: EpicenterDto::default(),
+        input_leveler: InputLevelerDto::default(),
     }
 }
 
@@ -57,6 +59,7 @@ pub fn default_expert_state() -> DspStateDto {
         active_preset_id: None,
         bands: build_ten_bands([0.0; 10]),
         epicenter: EpicenterDto::default(),
+        input_leveler: InputLevelerDto::default(),
     }
 }
 

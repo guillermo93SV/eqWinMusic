@@ -8,7 +8,9 @@ use crate::audio::device_provider::AudioDeviceProvider;
 use crate::audio::policy_config::DefaultEndpointPolicy;
 use crate::audio::spectrum_service::LiveSpectrumService;
 use crate::domain::error::{EqWinError, EqWinResult};
-use crate::domain::models::{AudioDeviceDto, CaptureDeviceDto, DspStateDto, EngineStatusDto};
+use crate::domain::models::{
+    AudioDeviceDto, CaptureDeviceDto, DspStateDto, EngineStatusDto, DEFAULT_SILENT_DBFS,
+};
 
 /// Tauri event emitted whenever pass-through routing, idle standby, or reconnect status changes.
 pub const ENGINE_STATUS_CHANGED_EVENT: &str = "eqwin://engine-status-changed";
@@ -45,6 +47,8 @@ pub struct WasapiPassthroughEngine {
     dsp_state_version: Arc<AtomicU64>,
     limiter_gr_bits: Arc<AtomicU32>,
     epicenter_gr_bits: Arc<AtomicU32>,
+    input_rms_dbfs_bits: Arc<AtomicU32>,
+    input_leveler_gain_bits: Arc<AtomicU32>,
     idle_standby: Arc<AtomicBool>,
     status: Arc<RwLock<EngineStatusDto>>,
     last_physical_render_id: Arc<RwLock<Option<String>>>,
@@ -70,6 +74,8 @@ impl WasapiPassthroughEngine {
             dsp_state_version: Arc::new(AtomicU64::new(1)),
             limiter_gr_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
             epicenter_gr_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
+            input_rms_dbfs_bits: Arc::new(AtomicU32::new(DEFAULT_SILENT_DBFS.to_bits())),
+            input_leveler_gain_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
             idle_standby: Arc::new(AtomicBool::new(false)),
             status: Arc::new(RwLock::new(EngineStatusDto::default())),
             last_physical_render_id: Arc::new(RwLock::new(None)),
@@ -128,6 +134,16 @@ impl WasapiPassthroughEngine {
         } else {
             0.0
         };
+        dto.input_rms_dbfs = if dto.active {
+            f32::from_bits(self.input_rms_dbfs_bits.load(Ordering::Relaxed))
+        } else {
+            DEFAULT_SILENT_DBFS
+        };
+        dto.input_leveler_gain_db = if dto.active {
+            f32::from_bits(self.input_leveler_gain_bits.load(Ordering::Relaxed))
+        } else {
+            0.0
+        };
         dto.idle_standby = if dto.active {
             self.idle_standby.load(Ordering::Acquire)
         } else {
@@ -164,6 +180,8 @@ impl WasapiPassthroughEngine {
         let dsp_version = Arc::clone(&self.dsp_state_version);
         let limiter_gr = Arc::clone(&self.limiter_gr_bits);
         let epicenter_gr = Arc::clone(&self.epicenter_gr_bits);
+        let input_rms = Arc::clone(&self.input_rms_dbfs_bits);
+        let input_gain = Arc::clone(&self.input_leveler_gain_bits);
         let idle_flag = Arc::clone(&self.idle_standby);
         let status_ref = Arc::clone(&self.status);
         let last_phys_ref = Arc::clone(&self.last_physical_render_id);
@@ -189,6 +207,8 @@ impl WasapiPassthroughEngine {
                     dsp_version,
                     limiter_gr,
                     epicenter_gr,
+                    input_rms,
+                    input_gain,
                     idle_flag,
                     status_ref,
                     last_phys_ref,
@@ -208,6 +228,8 @@ impl WasapiPassthroughEngine {
                         dsp_version,
                         limiter_gr,
                         epicenter_gr,
+                        input_rms,
+                        input_gain,
                         idle_flag,
                         status_ref,
                         last_phys_ref,
@@ -240,6 +262,8 @@ impl WasapiPassthroughEngine {
                     sample_rate_hz,
                     limiter_gain_reduction_db: 0.0,
                     epicenter_gr_db: 0.0,
+                    input_rms_dbfs: DEFAULT_SILENT_DBFS,
+                    input_leveler_gain_db: 0.0,
                     idle_standby: false,
                     last_error: None,
                 };
@@ -369,6 +393,10 @@ impl WasapiPassthroughEngine {
             .store(0.0f32.to_bits(), Ordering::Relaxed);
         self.epicenter_gr_bits
             .store(0.0f32.to_bits(), Ordering::Relaxed);
+        self.input_rms_dbfs_bits
+            .store(DEFAULT_SILENT_DBFS.to_bits(), Ordering::Relaxed);
+        self.input_leveler_gain_bits
+            .store(0.0f32.to_bits(), Ordering::Relaxed);
         self.idle_standby.store(false, Ordering::Release);
     }
 
@@ -497,7 +525,9 @@ mod win_passthrough {
     use crate::audio::passthrough_engine::StatusEmitterFn;
     use crate::audio::spectrum_service::LiveSpectrumService;
     use crate::domain::error::{EqWinError, EqWinResult};
-    use crate::domain::models::{AudioDeviceDto, CaptureDeviceDto, DspStateDto, EngineStatusDto};
+    use crate::domain::models::{
+        AudioDeviceDto, CaptureDeviceDto, DspStateDto, EngineStatusDto, DEFAULT_SILENT_DBFS,
+    };
     use crate::dsp::{CubicHermiteResampler, IdleSilenceDetector, RealtimeDspEngine, SilenceState};
 
     const BACKOFF_SCHEDULE_MS: [u64; 4] = [250, 500, 1_000, 2_000];
@@ -541,6 +571,8 @@ mod win_passthrough {
         dsp_state_version: Arc<AtomicU64>,
         limiter_gr_bits: Arc<AtomicU32>,
         epicenter_gr_bits: Arc<AtomicU32>,
+        input_rms_dbfs_bits: Arc<AtomicU32>,
+        input_leveler_gain_bits: Arc<AtomicU32>,
         idle_standby_flag: Arc<AtomicBool>,
         status_ref: Arc<RwLock<EngineStatusDto>>,
         last_phys_ref: Arc<RwLock<Option<String>>>,
@@ -602,6 +634,8 @@ mod win_passthrough {
                         &status_ref,
                         &limiter_gr_bits,
                         &epicenter_gr_bits,
+                        &input_rms_dbfs_bits,
+                        &input_leveler_gain_bits,
                         &idle_standby_flag,
                         &emitter_ref,
                         err.to_string(),
@@ -622,6 +656,8 @@ mod win_passthrough {
                 &dsp_state_version,
                 &limiter_gr_bits,
                 &epicenter_gr_bits,
+                &input_rms_dbfs_bits,
+                &input_leveler_gain_bits,
                 &idle_standby_flag,
                 &status_ref,
                 &emitter_ref,
@@ -639,6 +675,8 @@ mod win_passthrough {
                     &status_ref,
                     &limiter_gr_bits,
                     &epicenter_gr_bits,
+                    &input_rms_dbfs_bits,
+                    &input_leveler_gain_bits,
                     &idle_standby_flag,
                     &emitter_ref,
                     err.to_string(),
@@ -660,6 +698,8 @@ mod win_passthrough {
         dsp_state_version: &AtomicU64,
         limiter_gr_bits: &AtomicU32,
         epicenter_gr_bits: &AtomicU32,
+        input_rms_dbfs_bits: &AtomicU32,
+        input_leveler_gain_bits: &AtomicU32,
         idle_standby_flag: &AtomicBool,
         status_ref: &RwLock<EngineStatusDto>,
         emitter_ref: &RwLock<Option<StatusEmitterFn>>,
@@ -724,6 +764,8 @@ mod win_passthrough {
                         streams,
                         limiter_gr_bits,
                         epicenter_gr_bits,
+                        input_rms_dbfs_bits,
+                        input_leveler_gain_bits,
                         idle_standby_flag,
                         status_ref,
                         emitter_ref,
@@ -743,6 +785,8 @@ mod win_passthrough {
                         streams,
                         limiter_gr_bits,
                         epicenter_gr_bits,
+                        input_rms_dbfs_bits,
+                        input_leveler_gain_bits,
                         idle_standby_flag,
                         status_ref,
                         emitter_ref,
@@ -779,7 +823,7 @@ mod win_passthrough {
                 continue;
             }
 
-            // 5. Real-time OOP DSP pipeline (Preamp -> 32-band EQ -> Epicenter -> Balance -> Bass Limiter)
+            // 5. Real-time OOP DSP pipeline (InputLeveler -> Preamp -> 32-band EQ -> Epicenter -> Balance -> Bass Limiter)
             dsp_engine.process_block(work_buf, work_frames, render_ch);
             limiter_gr_bits.store(
                 dsp_engine.limiter_gain_reduction_db().to_bits(),
@@ -787,6 +831,11 @@ mod win_passthrough {
             );
             epicenter_gr_bits.store(
                 dsp_engine.epicenter_gain_reduction_db().to_bits(),
+                Ordering::Relaxed,
+            );
+            input_rms_dbfs_bits.store(dsp_engine.input_rms_dbfs().to_bits(), Ordering::Relaxed);
+            input_leveler_gain_bits.store(
+                dsp_engine.input_leveler_gain_db().to_bits(),
                 Ordering::Relaxed,
             );
 
@@ -823,10 +872,13 @@ mod win_passthrough {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn enter_idle_standby(
         streams: &ActiveStreams,
         limiter_gr_bits: &AtomicU32,
         epicenter_gr_bits: &AtomicU32,
+        input_rms_dbfs_bits: &AtomicU32,
+        input_leveler_gain_bits: &AtomicU32,
         idle_standby_flag: &AtomicBool,
         status_ref: &RwLock<EngineStatusDto>,
         emitter_ref: &RwLock<Option<StatusEmitterFn>>,
@@ -835,12 +887,16 @@ mod win_passthrough {
         let _ = unsafe { streams.render_client.Reset() };
         limiter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
         epicenter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+        input_rms_dbfs_bits.store(DEFAULT_SILENT_DBFS.to_bits(), Ordering::Relaxed);
+        input_leveler_gain_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
         idle_standby_flag.store(true, Ordering::Release);
 
         let snapshot = if let Ok(mut guard) = status_ref.write() {
             guard.idle_standby = true;
             guard.limiter_gain_reduction_db = 0.0;
             guard.epicenter_gr_db = 0.0;
+            guard.input_rms_dbfs = DEFAULT_SILENT_DBFS;
+            guard.input_leveler_gain_db = 0.0;
             Some(guard.clone())
         } else {
             None
@@ -917,6 +973,8 @@ mod win_passthrough {
             sample_rate_hz,
             limiter_gain_reduction_db: 0.0,
             epicenter_gr_db: 0.0,
+            input_rms_dbfs: DEFAULT_SILENT_DBFS,
+            input_leveler_gain_db: 0.0,
             idle_standby: false,
             last_error: None,
         };
@@ -1256,22 +1314,29 @@ mod win_passthrough {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn mark_stream_error(
         status_ref: &RwLock<EngineStatusDto>,
         limiter_gr_bits: &AtomicU32,
         epicenter_gr_bits: &AtomicU32,
+        input_rms_dbfs_bits: &AtomicU32,
+        input_leveler_gain_bits: &AtomicU32,
         idle_standby_flag: &AtomicBool,
         emitter_ref: &RwLock<Option<StatusEmitterFn>>,
         error: String,
     ) {
         limiter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
         epicenter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+        input_rms_dbfs_bits.store(DEFAULT_SILENT_DBFS.to_bits(), Ordering::Relaxed);
+        input_leveler_gain_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
         idle_standby_flag.store(false, Ordering::Release);
         let snapshot = if let Ok(mut guard) = status_ref.write() {
             guard.active = false;
             guard.mode = "standby".to_string();
             guard.idle_standby = false;
             guard.epicenter_gr_db = 0.0;
+            guard.input_rms_dbfs = DEFAULT_SILENT_DBFS;
+            guard.input_leveler_gain_db = 0.0;
             guard.last_error = Some(error);
             Some(guard.clone())
         } else {

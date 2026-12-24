@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FrequencyResponseCalculator } from '../dsp/FrequencyResponseCalculator';
 import { EqProfileModel } from '../models/EqProfileModel';
+import { InputLevelerModel } from '../models/InputLevelerModel';
 
 describe('EqProfileModel', () => {
   it('initializes Basic, Advanced (10-band ISO), and Expert default modes correctly', () => {
@@ -278,5 +279,73 @@ describe('EqProfileModel', () => {
       levelerEnabled: true,
       outputCeilingDb: -3.0,
     });
+  });
+
+  it('normalizes InputLeveler settings, guards NaN/bounds, preserves across modes, and computes bidirectional meter geometry', () => {
+    const base = EqProfileModel.createDefault('advanced');
+    expect(base.inputLeveler).toEqual({
+      enabled: false,
+      targetDbfs: -14,
+      maxBoostDb: 9,
+      speed: 'normal',
+    });
+
+    const clampedHigh = base.withInputLeveler({
+      enabled: true,
+      targetDbfs: -2,
+      maxBoostDb: 30,
+      speed: 'fast',
+    });
+    expect(clampedHigh.inputLeveler).toEqual({
+      enabled: true,
+      targetDbfs: -10,
+      maxBoostDb: 14,
+      speed: 'fast',
+    });
+
+    const clampedLow = clampedHigh.withInputLeveler({
+      targetDbfs: -40,
+      maxBoostDb: -5,
+      speed: 'gentle',
+    });
+    expect(clampedLow.inputLeveler).toEqual({
+      enabled: true,
+      targetDbfs: -20,
+      maxBoostDb: 0,
+      speed: 'gentle',
+    });
+
+    const nanSafe = InputLevelerModel.normalize({
+      enabled: true,
+      targetDbfs: Number.NaN,
+      maxBoostDb: Number.POSITIVE_INFINITY,
+      speed: 'invalid' as unknown as 'normal',
+    });
+    expect(nanSafe).toEqual({
+      enabled: true,
+      targetDbfs: -14,
+      maxBoostDb: 9,
+      speed: 'normal',
+    });
+
+    // Preserved across mode switch and DTO roundtrip
+    const switched = clampedHigh.switchMode('basic');
+    expect(switched.toDto().inputLeveler).toEqual(clampedHigh.inputLeveler);
+
+    // Fallback when legacy DTO omits inputLeveler
+    const legacyDto = base.toDto();
+    delete legacyDto.inputLeveler;
+    expect(EqProfileModel.fromDto(legacyDto).inputLeveler).toEqual(InputLevelerModel.DEFAULTS);
+
+    // Bidirectional gain bar geometry
+    const boostBar = InputLevelerModel.computeGainBarGeometry(6.5);
+    expect(boostBar.direction).toBe('boost');
+    expect(boostBar.leftPercent).toBe(boostBar.zeroPercent);
+    expect(boostBar.widthPercent).toBeGreaterThan(20);
+
+    const duckBar = InputLevelerModel.computeGainBarGeometry(-6);
+    expect(duckBar.direction).toBe('duck');
+    expect(duckBar.leftPercent).toBeLessThan(duckBar.zeroPercent);
+    expect(duckBar.widthPercent).toBeGreaterThan(20);
   });
 });
