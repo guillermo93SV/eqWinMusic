@@ -134,3 +134,68 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running eqWinMusic Tauri application");
 }
+
+#[cfg(test)]
+mod config_regression_tests {
+    use serde_json::Value;
+
+    #[test]
+    fn custom_protocol_feature_is_enabled_by_default_for_standalone_builds() {
+        assert!(
+            cfg!(feature = "custom-protocol"),
+            "custom-protocol feature must be enabled by default so standalone release builds embed app/dist"
+        );
+
+        let cargo_toml = include_str!("../Cargo.toml");
+        assert!(
+            cargo_toml.contains("default = [\"custom-protocol\"]"),
+            "Cargo.toml must keep default = [\"custom-protocol\"]"
+        );
+        assert!(
+            cargo_toml.contains("custom-protocol = [\"tauri/custom-protocol\"]"),
+            "Cargo.toml must wire custom-protocol to tauri/custom-protocol"
+        );
+    }
+
+    #[test]
+    fn tauri_window_config_stays_resizable_and_tall() {
+        let raw = include_str!("../tauri.conf.json");
+        let json: Value = serde_json::from_str(raw).expect("valid tauri.conf.json");
+
+        assert_eq!(json["build"]["frontendDist"].as_str(), Some("../dist"));
+
+        let main_window = json["app"]["windows"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|w| w["label"].as_str() == Some("main")))
+            .expect("main window config must exist");
+
+        assert_eq!(main_window["resizable"].as_bool(), Some(true));
+        assert!(main_window["width"].as_u64().unwrap_or(0) >= 520);
+        assert!(main_window["height"].as_u64().unwrap_or(0) >= 800);
+        assert!(main_window["minWidth"].as_u64().unwrap_or(0) > 0);
+        assert!(main_window["minHeight"].as_u64().unwrap_or(0) > 0);
+    }
+
+    #[test]
+    fn capabilities_preserve_drag_resize_and_tray_permissions() {
+        let raw = include_str!("../capabilities/default.json");
+        let json: Value = serde_json::from_str(raw).expect("valid capabilities/default.json");
+        let perms: Vec<&str> = json["permissions"]
+            .as_array()
+            .expect("permissions array")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+
+        for required in [
+            "core:window:allow-start-dragging",
+            "core:window:allow-set-size",
+            "core:window:allow-hide",
+        ] {
+            assert!(
+                perms.contains(&required),
+                "capabilities/default.json missing required permission: {required}"
+            );
+        }
+    }
+}
