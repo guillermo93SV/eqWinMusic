@@ -284,7 +284,11 @@ export function App() {
   const currentDevice = devices.find((d) => d.id === selectedDeviceId) ?? null;
 
   return (
-    <main className={`popover-shell ${profile.bypass ? 'popover-shell--bypassed' : ''}`}>
+    <main
+      className={`popover-shell ${isTauri ? 'popover-shell--desktop' : ''} ${
+        profile.bypass ? 'popover-shell--bypassed' : ''
+      }`}
+    >
       <HeaderBar
         devices={devices}
         selectedDeviceId={selectedDeviceId}
@@ -294,6 +298,7 @@ export function App() {
         onSelectDevice={(id) => void handleSelectDevice(id)}
         onToggleEnabled={() => commitProfile(profile.withBypass(!profile.bypass))}
         onHideToTray={() => void gateway.hideToTray()}
+        onStartDrag={() => void gateway.startWindowDrag()}
       />
 
       <VolumeBalancePanel

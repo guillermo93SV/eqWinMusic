@@ -104,7 +104,8 @@ bool ComRegistrationService::registerDll(const std::wstring& dllPath, std::wstri
     if (status == ERROR_SUCCESS) status = writeDword(apoKey, L"MaxInputConnections", 1u);
     if (status == ERROR_SUCCESS) status = writeDword(apoKey, L"MinOutputConnections", 1u);
     if (status == ERROR_SUCCESS) status = writeDword(apoKey, L"MaxOutputConnections", 1u);
-    if (status == ERROR_SUCCESS) status = writeDword(apoKey, L"MaxInstanceCount", 0xFFFFFFFFu);
+    if (status == ERROR_SUCCESS) status = writeDword(apoKey, L"MaxInstances", 0xFFFFFFFFu);
+    (void)RegDeleteValueW(apoKey, L"MaxInstanceCount");
     if (status == ERROR_SUCCESS) status = writeDword(apoKey, L"NumAPOInterfaces", eqwin::apo::kEqWinApoInterfaceCount);
     if (status == ERROR_SUCCESS) status = writeString(apoKey, L"APOInterface0", L"{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}");
     if (status == ERROR_SUCCESS) status = writeString(apoKey, L"APOInterface1", L"{9E1D6A6D-DDBC-4E95-A4C7-AD64BA37846C}");

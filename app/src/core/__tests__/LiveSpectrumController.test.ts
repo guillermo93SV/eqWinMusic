@@ -37,6 +37,7 @@ function createControlledGateway() {
     savePreset: (p) => base.savePreset(p),
     deletePreset: (id) => base.deletePreset(id),
     hideToTray: () => base.hideToTray(),
+    startWindowDrag: () => base.startWindowDrag(),
   };
 
   return {

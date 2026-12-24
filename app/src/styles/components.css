@@ -23,6 +23,28 @@
   }
 }
 
+.popover-shell--desktop {
+  max-width: none;
+  min-height: 100vh;
+  height: 100vh;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+  overflow-y: auto;
+}
+
+.popover-shell--desktop .footer-bar {
+  margin-top: auto;
+}
+
+.header-bar--draggable {
+  cursor: grab;
+}
+
+.header-bar--draggable:active {
+  cursor: grabbing;
+}
+
 .popover-shell--bypassed .bypass-dim {
   opacity: 0.58;
   transition: opacity 180ms ease;

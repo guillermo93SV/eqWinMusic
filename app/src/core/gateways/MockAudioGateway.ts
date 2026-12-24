@@ -252,6 +252,10 @@ export class MockAudioGateway implements IAudioGateway {
     // No-op outside native Tauri desktop runtime
   }
 
+  async startWindowDrag(): Promise<void> {
+    // No-op outside native Tauri desktop runtime
+  }
+
   private buildMockSpectrumFrame(deltaSec: number): SpectrumFrameDto {
     const raw = this.simulator.sample(
       deltaSec,

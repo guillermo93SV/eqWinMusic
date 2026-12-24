@@ -34,6 +34,10 @@ Copy-Item -Path $srcCtl -Destination $dstCtl -Force
 # Asegurar permisos de lectura/ejecucion para LOCAL SERVICE (audiodg.exe)
 icacls $installDir /grant "NT AUTHORITY\LOCAL SERVICE:(OI)(CI)RX" /T | Out-Null
 
+# Asegurar que Audiosrv este activo para que eqwin_apo_ctl pueda enumerar endpoints
+Start-Service Audiosrv -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 800
+
 $argsList = @("install", "--dll", $dstDll)
 if ($DeviceGuid -ne "") {
     $argsList += @("--device", $DeviceGuid)

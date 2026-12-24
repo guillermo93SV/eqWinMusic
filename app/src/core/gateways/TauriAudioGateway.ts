@@ -98,4 +98,8 @@ export class TauriAudioGateway implements IAudioGateway {
   async hideToTray(): Promise<void> {
     await getCurrentWindow().hide();
   }
+
+  async startWindowDrag(): Promise<void> {
+    await getCurrentWindow().startDragging();
+  }
 }

@@ -33,4 +33,5 @@ export interface IAudioGateway {
   savePreset(preset: PresetDto): Promise<PresetDto>;
   deletePreset(presetId: string): Promise<void>;
   hideToTray(): Promise<void>;
+  startWindowDrag(): Promise<void>;
 }

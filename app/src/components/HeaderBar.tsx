@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import {
   AudioWaveform,
   Bluetooth,
@@ -24,6 +24,7 @@ export interface HeaderBarProps {
   readonly onSelectDevice: (deviceId: string) => void;
   readonly onToggleEnabled: () => void;
   readonly onHideToTray: () => void;
+  readonly onStartDrag: () => void;
 }
 
 function renderDeviceIcon(type: AudioDeviceType) {
@@ -52,14 +53,23 @@ export function HeaderBar({
   onSelectDevice,
   onToggleEnabled,
   onHideToTray,
+  onStartDrag,
 }: HeaderBarProps) {
   const [statusOpen, setStatusOpen] = useState(false);
   const activeDevice = devices.find((d) => d.id === selectedDeviceId) ?? devices[0];
   const apoActive = Boolean(apoStatus?.activeOnDefaultDevice);
 
+  const handleDragMouseDown = (event: MouseEvent<HTMLElement>) => {
+    if (!isTauri || event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, select, input, a, label')) return;
+    event.preventDefault();
+    onStartDrag();
+  };
+
   return (
     <header className="header-stack">
-      <div className="header-bar" data-tauri-drag-region>
+      <div className="header-bar header-bar--draggable" data-tauri-drag-region onMouseDown={handleDragMouseDown}>
         <div className="brand-lockup" data-tauri-drag-region>
           <div className="brand-badge" aria-hidden="true" data-tauri-drag-region>
             <AudioWaveform size={17} strokeWidth={2.2} />
@@ -119,7 +129,11 @@ export function HeaderBar({
       </div>
 
       {apoStatus && (
-        <div className="header-status-strip" data-tauri-drag-region>
+        <div
+          className="header-status-strip header-bar--draggable"
+          data-tauri-drag-region
+          onMouseDown={handleDragMouseDown}
+        >
           <button
             type="button"
             className={`apo-pill ${apoActive ? 'apo-pill--active' : 'apo-pill--standby'}`}
