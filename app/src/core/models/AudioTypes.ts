@@ -22,6 +22,33 @@ export interface AppSessionDto {
   peakLevel: number;
 }
 
+export interface MasterVolumeDto {
+  level: number;
+  muted: boolean;
+}
+
+export type SharedMemoryMode = 'global' | 'local' | 'memory';
+
+export interface ApoStatusDto {
+  dllRegistered: boolean;
+  activeOnDefaultDevice: boolean;
+  sharedMemoryMode: SharedMemoryMode;
+  telemetryActive: boolean;
+  sampleRateHz: number;
+  peakLeft: number;
+  peakRight: number;
+}
+
+export type SpectrumSource = 'apo' | 'loopback' | 'idle';
+
+export interface SpectrumFrameDto {
+  bins: number[];
+  peakLeft: number;
+  peakRight: number;
+  source: SpectrumSource;
+  sampleRateHz: number;
+}
+
 export type FilterType =
   | 'peaking'
   | 'lowShelf'

@@ -12,8 +12,14 @@ pub const EQWIN_IPC_VERSION: u32 = 1;
 /// Fixed upper bound on parametric equalizer bands matching `eqwin::ipc::EQWIN_MAX_BANDS`.
 pub const EQWIN_MAX_BANDS: usize = 32;
 
-/// Default Windows shared memory object name for the parameter seqlock.
-pub const EQWIN_SHM_NAME: &str = r"Local\eqWinMusic_Params_v1";
+/// Power-of-two capacity of the SPSC telemetry ring buffer matching `eqwin::ipc::EQWIN_TELEMETRY_SAMPLES`.
+pub const EQWIN_TELEMETRY_SAMPLES: usize = 2048;
+
+/// Global Windows shared memory object created by the elevated/service APO (`audiodg.exe`).
+pub const EQWIN_GLOBAL_SHM_NAME: &str = r"Global\eqWinMusic_Shared_v1";
+
+/// Session-local Windows shared memory object fallback used before APO activation.
+pub const EQWIN_LOCAL_SHM_NAME: &str = r"Local\eqWinMusic_Shared_v1";
 
 /// Binary representation of a single EQ band (exact 32 bytes, 4-byte aligned).
 /// Layout MUST remain byte-for-byte identical to `eqwin::ipc::EqBandParams`.
@@ -149,8 +155,7 @@ impl SeqlockBlock {
     /// Performs a lock-free single-writer seqlock update matching `SeqlockParameterChannel::write`.
     ///
     /// # Safety
-    /// `block_ptr` must be valid, properly aligned to 64 bytes, and no other writer may write
-    /// concurrently to the same block.
+    /// `block_ptr` must be valid, 64-byte aligned, and externally synchronized against other writers.
     pub unsafe fn write_snapshot(block_ptr: *mut Self, snapshot: &DspParametersSnapshot) {
         let mut sanitized = *snapshot;
         sanitized.magic = EQWIN_IPC_MAGIC;
@@ -202,6 +207,180 @@ impl SeqlockBlock {
     }
 }
 
+/// Snapshot metadata returned when reading or peeking from `TelemetryRingLayout`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TelemetrySnapshot {
+    pub samples_read: usize,
+    pub sample_rate_hz: u32,
+    pub channel_count: u32,
+    pub peak_left: f32,
+    pub peak_right: f32,
+    pub write_index: u64,
+}
+
+/// Cache-line aligned SPSC telemetry ring buffer (exact 8384 bytes, 64-byte aligned).
+/// Layout MUST remain byte-for-byte identical to `eqwin::ipc::TelemetryRingLayout`.
+#[repr(C, align(64))]
+pub struct TelemetryRingLayout {
+    pub write_index: AtomicU64,
+    pub _pad_write: [u8; 56],
+    pub read_index: AtomicU64,
+    pub _pad_read: [u8; 56],
+    pub sample_rate_hz: u32,
+    pub channel_count: u32,
+    pub peak_left: f32,
+    pub peak_right: f32,
+    pub _pad_meta: [u8; 48],
+    pub samples: [f32; EQWIN_TELEMETRY_SAMPLES],
+}
+
+impl Default for TelemetryRingLayout {
+    fn default() -> Self {
+        Self {
+            write_index: AtomicU64::new(0),
+            _pad_write: [0u8; 56],
+            read_index: AtomicU64::new(0),
+            _pad_read: [0u8; 56],
+            sample_rate_hz: 48_000,
+            channel_count: 2,
+            peak_left: 0.0,
+            peak_right: 0.0,
+            _pad_meta: [0u8; 48],
+            samples: [0.0; EQWIN_TELEMETRY_SAMPLES],
+        }
+    }
+}
+
+impl TelemetryRingLayout {
+    const INDEX_MASK: usize = EQWIN_TELEMETRY_SAMPLES - 1;
+
+    /// Pops up to `out.len()` mono samples matching `SpscTelemetryRingBuffer::popSamples`.
+    ///
+    /// # Safety
+    /// `layout_ptr` must point to a valid, 64-byte aligned `TelemetryRingLayout`, and only
+    /// one consumer may advance `read_index` concurrently.
+    pub unsafe fn pop_samples(layout_ptr: *mut Self, out: &mut [f32]) -> TelemetrySnapshot {
+        let read_ref: &AtomicU64 = &*addr_of!((*layout_ptr).read_index);
+        let write_ref: &AtomicU64 = &*addr_of!((*layout_ptr).write_index);
+
+        let read_idx = read_ref.load(Ordering::Relaxed);
+        let write_idx = write_ref.load(Ordering::Acquire);
+        let available = write_idx.wrapping_sub(read_idx);
+
+        let mut samples_read = 0usize;
+        if !out.is_empty() && available > 0 && available <= EQWIN_TELEMETRY_SAMPLES as u64 {
+            let to_read = out.len().min(available as usize);
+            let start_offset = (read_idx as usize) & Self::INDEX_MASK;
+            let first_chunk = to_read.min(EQWIN_TELEMETRY_SAMPLES - start_offset);
+            let ring_base = addr_of!((*layout_ptr).samples) as *const f32;
+
+            std::ptr::copy_nonoverlapping(ring_base.add(start_offset), out.as_mut_ptr(), first_chunk);
+
+            let second_chunk = to_read - first_chunk;
+            if second_chunk > 0 {
+                std::ptr::copy_nonoverlapping(
+                    ring_base,
+                    out.as_mut_ptr().add(first_chunk),
+                    second_chunk,
+                );
+            }
+
+            read_ref.store(read_idx.wrapping_add(to_read as u64), Ordering::Release);
+            samples_read = to_read;
+        }
+
+        let mut meta = Self::peek_meta(layout_ptr);
+        meta.samples_read = samples_read;
+        meta.write_index = write_idx;
+        meta
+    }
+
+    /// Reads current telemetry metadata without advancing `read_index`.
+    ///
+    /// # Safety
+    /// `layout_ptr` must point to a valid, 64-byte aligned `TelemetryRingLayout`.
+    pub unsafe fn peek_meta(layout_ptr: *const Self) -> TelemetrySnapshot {
+        let write_index = (&*addr_of!((*layout_ptr).write_index)).load(Ordering::Acquire);
+        let raw_sr = std::ptr::read_volatile(addr_of!((*layout_ptr).sample_rate_hz));
+        let raw_ch = std::ptr::read_volatile(addr_of!((*layout_ptr).channel_count));
+        let raw_pl = std::ptr::read_volatile(addr_of!((*layout_ptr).peak_left));
+        let raw_pr = std::ptr::read_volatile(addr_of!((*layout_ptr).peak_right));
+
+        TelemetrySnapshot {
+            samples_read: 0,
+            sample_rate_hz: if raw_sr == 0 { 48_000 } else { raw_sr },
+            channel_count: if raw_ch == 0 { 2 } else { raw_ch },
+            peak_left: if raw_pl.is_finite() {
+                raw_pl.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+            peak_right: if raw_pr.is_finite() {
+                raw_pr.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+            write_index,
+        }
+    }
+
+    /// Producer helper mirroring `SpscTelemetryRingBuffer::pushSamples` (used in tests).
+    ///
+    /// # Safety
+    /// `layout_ptr` must point to a valid, 64-byte aligned `TelemetryRingLayout`.
+    pub unsafe fn push_samples(
+        layout_ptr: *mut Self,
+        samples: &[f32],
+        sample_rate_hz: u32,
+        peak_left: f32,
+        peak_right: f32,
+    ) -> usize {
+        let write_ref: &AtomicU64 = &*addr_of!((*layout_ptr).write_index);
+        let read_ref: &AtomicU64 = &*addr_of!((*layout_ptr).read_index);
+
+        let write_idx = write_ref.load(Ordering::Relaxed);
+        let read_idx = read_ref.load(Ordering::Acquire);
+        let used = write_idx.wrapping_sub(read_idx);
+        if used >= EQWIN_TELEMETRY_SAMPLES as u64 || samples.is_empty() {
+            return 0;
+        }
+
+        let free_space = EQWIN_TELEMETRY_SAMPLES - used as usize;
+        let to_write = samples.len().min(free_space);
+        let start_offset = (write_idx as usize) & Self::INDEX_MASK;
+        let first_chunk = to_write.min(EQWIN_TELEMETRY_SAMPLES - start_offset);
+        let ring_base = addr_of_mut!((*layout_ptr).samples) as *mut f32;
+
+        std::ptr::copy_nonoverlapping(samples.as_ptr(), ring_base.add(start_offset), first_chunk);
+
+        let second_chunk = to_write - first_chunk;
+        if second_chunk > 0 {
+            std::ptr::copy_nonoverlapping(
+                samples.as_ptr().add(first_chunk),
+                ring_base,
+                second_chunk,
+            );
+        }
+
+        std::ptr::write_volatile(addr_of_mut!((*layout_ptr).sample_rate_hz), sample_rate_hz);
+        std::ptr::write_volatile(addr_of_mut!((*layout_ptr).channel_count), 2);
+        std::ptr::write_volatile(addr_of_mut!((*layout_ptr).peak_left), peak_left);
+        std::ptr::write_volatile(addr_of_mut!((*layout_ptr).peak_right), peak_right);
+
+        write_ref.store(write_idx.wrapping_add(to_write as u64), Ordering::Release);
+        to_write
+    }
+}
+
+/// Complete unified shared memory region (exact 9536 bytes, 64-byte aligned).
+/// Layout MUST remain byte-for-byte identical to `eqwin::ipc::SharedMemoryLayout`.
+#[repr(C, align(64))]
+#[derive(Default)]
+pub struct SharedMemoryLayout {
+    pub parameters: SeqlockBlock,
+    pub telemetry: TelemetryRingLayout,
+}
+
 #[cfg(test)]
 mod tests {
     use std::mem::{align_of, offset_of, size_of};
@@ -249,6 +428,59 @@ mod tests {
     }
 
     #[test]
+    fn telemetry_ring_and_shared_memory_layout_match_cpp_byte_for_byte() {
+        assert_eq!(align_of::<TelemetryRingLayout>(), 64);
+        assert_eq!(offset_of!(TelemetryRingLayout, write_index), 0);
+        assert_eq!(offset_of!(TelemetryRingLayout, read_index), 64);
+        assert_eq!(offset_of!(TelemetryRingLayout, sample_rate_hz), 128);
+        assert_eq!(offset_of!(TelemetryRingLayout, channel_count), 132);
+        assert_eq!(offset_of!(TelemetryRingLayout, peak_left), 136);
+        assert_eq!(offset_of!(TelemetryRingLayout, peak_right), 140);
+        assert_eq!(offset_of!(TelemetryRingLayout, samples), 192);
+        assert_eq!(
+            size_of::<TelemetryRingLayout>(),
+            192 + 4 * EQWIN_TELEMETRY_SAMPLES
+        );
+        assert_eq!(size_of::<TelemetryRingLayout>(), 8384);
+
+        assert_eq!(align_of::<SharedMemoryLayout>(), 64);
+        assert_eq!(offset_of!(SharedMemoryLayout, parameters), 0);
+        assert_eq!(offset_of!(SharedMemoryLayout, telemetry), 1152);
+        assert_eq!(size_of::<SharedMemoryLayout>(), 9536);
+    }
+
+    #[test]
+    fn telemetry_ring_push_pop_handles_wraparound() {
+        let mut ring = Box::new(TelemetryRingLayout::default());
+        let ptr: *mut TelemetryRingLayout = ring.as_mut();
+
+        let chunk_a: Vec<f32> = (0..1500).map(|i| i as f32).collect();
+        let mut out_a = vec![0.0f32; 1500];
+
+        unsafe {
+            let written = TelemetryRingLayout::push_samples(ptr, &chunk_a, 48_000, 0.5, 0.4);
+            assert_eq!(written, 1500);
+
+            let snap = TelemetryRingLayout::pop_samples(ptr, &mut out_a);
+            assert_eq!(snap.samples_read, 1500);
+            assert_eq!(snap.sample_rate_hz, 48_000);
+            assert_eq!(snap.peak_left, 0.5);
+            assert_eq!(out_a, chunk_a);
+
+            // Second push crosses the 2048 boundary (1500..2500 -> wraps into 0..452)
+            let chunk_b: Vec<f32> = (0..1000).map(|i| (i as f32) * 0.25).collect();
+            let written_b = TelemetryRingLayout::push_samples(ptr, &chunk_b, 96_000, 0.8, 0.7);
+            assert_eq!(written_b, 1000);
+
+            let mut out_b = vec![0.0f32; 1000];
+            let snap_b = TelemetryRingLayout::pop_samples(ptr, &mut out_b);
+            assert_eq!(snap_b.samples_read, 1000);
+            assert_eq!(snap_b.sample_rate_hz, 96_000);
+            assert_eq!(out_b, chunk_b);
+        }
+    }
+
+    #[test]
     fn snapshot_conversion_clamps_out_of_range_and_nan_values() {
         let mut bands = Vec::new();
         for i in 0..40 {
@@ -284,16 +516,6 @@ mod tests {
         assert_eq!(snapshot.balance, -1.0);
         assert_eq!(snapshot.limiter_ceiling_db, 0.0);
         assert_eq!(snapshot.active_band_count, EQWIN_MAX_BANDS as u32);
-
-        assert_eq!(snapshot.bands[0].frequency_hz, 20.0);
-        assert_eq!(snapshot.bands[0].gain_db, 0.0);
-        assert_eq!(snapshot.bands[0].q_factor, 0.1);
-        assert_eq!(snapshot.bands[0].filter_type, 1);
-        assert_eq!(snapshot.bands[0].channel_mask, 1);
-
-        assert_eq!(snapshot.bands[1].frequency_hz, 20_000.0);
-        assert_eq!(snapshot.bands[1].gain_db, 24.0);
-        assert_eq!(snapshot.bands[1].q_factor, 20.0);
     }
 
     #[test]

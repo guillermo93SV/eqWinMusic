@@ -1,12 +1,17 @@
+import { FrequencyResponseCalculator } from '../dsp/FrequencyResponseCalculator';
 import { AudioMath } from '../models/AudioMath';
 import { EqProfileModel } from '../models/EqProfileModel';
 import type {
+  ApoStatusDto,
   AppSessionDto,
   AudioDeviceDto,
   DspStateDto,
+  MasterVolumeDto,
   PresetDto,
+  SpectrumFrameDto,
 } from '../models/AudioTypes';
-import type { IAudioGateway } from './IAudioGateway';
+import { SpectrumSimulator } from '../rendering/SpectrumSimulator';
+import type { IAudioGateway, UnsubscribeFn } from './IAudioGateway';
 
 interface MockSessionSeed extends AppSessionDto {
   readonly baseActivity: number;
@@ -15,8 +20,8 @@ interface MockSessionSeed extends AppSessionDto {
 
 /**
  * Realistic in-memory audio gateway for browser preview and unit testing.
- * Simulates Windows output endpoints, per-app sessions with animated VU meters,
- * live DSP persistence, and preset CRUD operations.
+ * Simulates Windows endpoints, master volume, APO status, real-time spectrum
+ * subscriptions, per-app sessions with animated VU meters, and preset CRUD.
  */
 export class MockAudioGateway implements IAudioGateway {
   private readonly devices: AudioDeviceDto[] = [
@@ -99,6 +104,12 @@ export class MockAudioGateway implements IAudioGateway {
     },
   ];
 
+  private readonly calculator = new FrequencyResponseCalculator(48000);
+  private readonly simulator = new SpectrumSimulator(64, this.calculator);
+  private readonly deviceListeners = new Set<(devices: AudioDeviceDto[]) => void>();
+  private readonly dspListeners = new Set<(state: DspStateDto) => void>();
+
+  private masterVolume: MasterVolumeDto = { level: 0.78, muted: false };
   private dspState: DspStateDto;
   private userPresets: PresetDto[];
 
@@ -118,9 +129,10 @@ export class MockAudioGateway implements IAudioGateway {
         0.5 +
         0.3 * Math.sin(t * session.tempo + idx * 1.4) +
         0.2 * Math.sin(t * session.tempo * 2.13 + idx);
-      const animatedPeak = session.muted
-        ? 0
-        : AudioMath.clamp(session.baseActivity * wave * session.volume * 1.18, 0.02, 0.98);
+      const animatedPeak =
+        session.muted || this.masterVolume.muted
+          ? 0
+          : AudioMath.clamp(session.baseActivity * wave * session.volume * 1.18, 0.02, 0.98);
       return {
         id: session.id,
         pid: session.pid,
@@ -146,12 +158,75 @@ export class MockAudioGateway implements IAudioGateway {
     }
   }
 
+  async getMasterVolume(): Promise<MasterVolumeDto> {
+    return { ...this.masterVolume };
+  }
+
+  async setMasterVolume(level: number): Promise<void> {
+    this.masterVolume = {
+      ...this.masterVolume,
+      level: AudioMath.round(AudioMath.clamp(level, 0, 1), 3),
+    };
+  }
+
+  async setMasterMute(muted: boolean): Promise<void> {
+    this.masterVolume = { ...this.masterVolume, muted: Boolean(muted) };
+  }
+
+  async getApoStatus(): Promise<ApoStatusDto> {
+    const frame = this.buildMockSpectrumFrame(0.033);
+    return {
+      dllRegistered: false,
+      activeOnDefaultDevice: false,
+      sharedMemoryMode: 'memory',
+      telemetryActive: true,
+      sampleRateHz: 48000,
+      peakLeft: frame.peakLeft,
+      peakRight: frame.peakRight,
+    };
+  }
+
+  async getSpectrumFrame(): Promise<SpectrumFrameDto> {
+    return this.buildMockSpectrumFrame(0.033);
+  }
+
+  async subscribeToSpectrum(callback: (frame: SpectrumFrameDto) => void): Promise<UnsubscribeFn> {
+    const timer = setInterval(() => {
+      callback(this.buildMockSpectrumFrame(0.033));
+    }, 33);
+
+    return () => {
+      clearInterval(timer);
+    };
+  }
+
+  async subscribeToDevicesChanged(
+    callback: (devices: AudioDeviceDto[]) => void,
+  ): Promise<UnsubscribeFn> {
+    this.deviceListeners.add(callback);
+    return () => {
+      this.deviceListeners.delete(callback);
+    };
+  }
+
+  async subscribeToDspStateChanged(
+    callback: (state: DspStateDto) => void,
+  ): Promise<UnsubscribeFn> {
+    this.dspListeners.add(callback);
+    return () => {
+      this.dspListeners.delete(callback);
+    };
+  }
+
   async getDspState(): Promise<DspStateDto> {
     return structuredClone(this.dspState);
   }
 
   async applyDspState(state: DspStateDto): Promise<void> {
     this.dspState = structuredClone(state);
+    for (const listener of this.dspListeners) {
+      listener(structuredClone(this.dspState));
+    }
   }
 
   async listPresets(): Promise<PresetDto[]> {
@@ -171,5 +246,31 @@ export class MockAudioGateway implements IAudioGateway {
 
   async deletePreset(presetId: string): Promise<void> {
     this.userPresets = this.userPresets.filter((p) => p.id !== presetId);
+  }
+
+  async hideToTray(): Promise<void> {
+    // No-op outside native Tauri desktop runtime
+  }
+
+  private buildMockSpectrumFrame(deltaSec: number): SpectrumFrameDto {
+    const raw = this.simulator.sample(
+      deltaSec,
+      this.dspState.bands,
+      this.dspState.bypass,
+      this.calculator,
+    );
+    const scale = this.masterVolume.muted ? 0 : Math.max(0.15, this.masterVolume.level);
+    const bins = Array.from(raw, (v) => AudioMath.round(AudioMath.clamp(v * scale, 0, 1), 3));
+    const maxBin = bins.reduce((acc, v) => (v > acc ? v : acc), 0);
+    const leftBias = this.dspState.balance > 0 ? 1 - this.dspState.balance * 0.65 : 1;
+    const rightBias = this.dspState.balance < 0 ? 1 + this.dspState.balance * 0.65 : 1;
+
+    return {
+      bins,
+      peakLeft: AudioMath.round(AudioMath.clamp(maxBin * leftBias, 0, 1), 3),
+      peakRight: AudioMath.round(AudioMath.clamp(maxBin * rightBias, 0, 1), 3),
+      source: 'idle',
+      sampleRateHz: 48000,
+    };
   }
 }

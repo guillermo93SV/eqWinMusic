@@ -360,6 +360,73 @@ pub fn sanitize_clamped(value: f32, fallback: f32, min: f32, max: f32) -> f32 {
     }
 }
 
+/// System default endpoint master volume & mute snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MasterVolumeDto {
+    pub level: f32,
+    pub muted: bool,
+}
+
+impl Default for MasterVolumeDto {
+    fn default() -> Self {
+        Self {
+            level: 1.0,
+            muted: false,
+        }
+    }
+}
+
+/// Live diagnostics for the native Windows GFX APO and shared memory channel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApoStatusDto {
+    pub dll_registered: bool,
+    pub active_on_default_device: bool,
+    pub shared_memory_mode: String,
+    pub telemetry_active: bool,
+    pub sample_rate_hz: u32,
+    pub peak_left: f32,
+    pub peak_right: f32,
+}
+
+impl Default for ApoStatusDto {
+    fn default() -> Self {
+        Self {
+            dll_registered: false,
+            active_on_default_device: false,
+            shared_memory_mode: "memory".to_string(),
+            telemetry_active: false,
+            sample_rate_hz: 48_000,
+            peak_left: 0.0,
+            peak_right: 0.0,
+        }
+    }
+}
+
+/// Real-time 64-band logarithmic FFT spectrum frame emitted to the UI.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpectrumFrameDto {
+    pub bins: Vec<f32>,
+    pub peak_left: f32,
+    pub peak_right: f32,
+    pub source: String,
+    pub sample_rate_hz: u32,
+}
+
+impl Default for SpectrumFrameDto {
+    fn default() -> Self {
+        Self {
+            bins: vec![0.0; 64],
+            peak_left: 0.0,
+            peak_right: 0.0,
+            source: "idle".to_string(),
+            sample_rate_hz: 48_000,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

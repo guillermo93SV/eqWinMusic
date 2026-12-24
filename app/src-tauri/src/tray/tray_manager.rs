@@ -1,14 +1,16 @@
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Manager, PhysicalPosition, Runtime, WebviewWindow};
 
 const TRAY_ID: &str = "eqwinmusic-tray";
 const MENU_TOGGLE_ID: &str = "toggle";
 const MENU_QUIT_ID: &str = "quit";
 const MAIN_WINDOW_LABEL: &str = "main";
+const MARGIN_RIGHT_LOGICAL: f64 = 14.0;
+const TASKBAR_OFFSET_LOGICAL: f64 = 58.0;
 
-/// Encapsulates System Tray creation, context menu actions, and popover toggling.
+/// Encapsulates System Tray creation, context menu actions, and flyout popover positioning.
 pub struct TrayManager;
 
 impl TrayManager {
@@ -44,17 +46,48 @@ impl TrayManager {
         Ok(())
     }
 
-    /// Toggles visibility and focus of the compact popover window.
+    /// Toggles visibility and focus of the compact popover window anchored near the taskbar tray.
     pub fn toggle_popover<R: Runtime>(app: &AppHandle<R>) {
         if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
             let visible = window.is_visible().unwrap_or(false);
             if visible {
                 let _ = window.hide();
             } else {
+                Self::position_near_taskbar(&window);
                 let _ = window.show();
                 let _ = window.set_focus();
             }
         }
+    }
+
+    /// Anchors the popover window near the bottom-right corner above the Windows taskbar.
+    pub fn position_near_taskbar<R: Runtime>(window: &WebviewWindow<R>) {
+        let monitor = window
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| window.primary_monitor().ok().flatten());
+
+        let Some(monitor) = monitor else {
+            return;
+        };
+
+        let scale = monitor.scale_factor();
+        let mon_pos = monitor.position();
+        let mon_size = monitor.size();
+
+        let (win_w, win_h) = window
+            .outer_size()
+            .map(|sz| (sz.width as i32, sz.height as i32))
+            .unwrap_or(((520.0 * scale) as i32, (680.0 * scale) as i32));
+
+        let margin_x = (MARGIN_RIGHT_LOGICAL * scale).round() as i32;
+        let taskbar_y = (TASKBAR_OFFSET_LOGICAL * scale).round() as i32;
+
+        let x = (mon_pos.x + mon_size.width as i32 - win_w - margin_x).max(mon_pos.x);
+        let y = (mon_pos.y + mon_size.height as i32 - win_h - taskbar_y).max(mon_pos.y);
+
+        let _ = window.set_position(PhysicalPosition::new(x, y));
     }
 }
 
@@ -65,7 +98,7 @@ fn build_equalizer_tray_icon() -> Image<'static> {
 
     // Three equalizer bars: (x_start..x_end, y_top..y_bottom)
     let bars = [(5..10, 12..27), (13..18, 6..27), (21..26, 15..27)];
-    let accent = [0x38u8, 0xBDu8, 0xF8u8, 0xFFu8]; // Crisp cyan-blue accent
+    let accent = [0x38u8, 0xBDu8, 0xF8u8, 0xFFu8];
 
     for (x_range, y_range) in bars {
         for y in y_range {

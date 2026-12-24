@@ -1,21 +1,45 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FrequencyResponseCalculator } from '../core/dsp/FrequencyResponseCalculator';
 import type { EqBandDto } from '../core/models/AudioTypes';
 import { CanvasPlotRenderer } from '../core/rendering/CanvasPlotRenderer';
-import { SpectrumSimulator } from '../core/rendering/SpectrumSimulator';
+import type {
+  LiveSpectrumController,
+  SpectrumBadgeLabel,
+} from '../core/services/LiveSpectrumController';
+import { PeakMeterOverlay } from './PeakMeterOverlay';
 
 export interface MiniCurvePreviewProps {
   readonly bands: readonly EqBandDto[];
   readonly bypass: boolean;
+  readonly spectrumController: LiveSpectrumController;
+}
+
+interface MeterState {
+  peakLeft: number;
+  peakRight: number;
+  peakHoldLeft: number;
+  peakHoldRight: number;
+  badgeLabel: SpectrumBadgeLabel;
 }
 
 /**
  * Compact live spectrum + EQ response curve preview reused across Basic and 10-Band views.
  */
-export function MiniCurvePreview({ bands, bypass }: MiniCurvePreviewProps) {
+export function MiniCurvePreview({
+  bands,
+  bypass,
+  spectrumController,
+}: MiniCurvePreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bandsRef = useRef(bands);
   const bypassRef = useRef(bypass);
+  const [meters, setMeters] = useState<MeterState>({
+    peakLeft: 0,
+    peakRight: 0,
+    peakHoldLeft: 0,
+    peakHoldRight: 0,
+    badgeLabel: spectrumController.getSnapshot().badgeLabel,
+  });
 
   bandsRef.current = bands;
   bypassRef.current = bypass;
@@ -31,10 +55,10 @@ export function MiniCurvePreview({ bands, bypass }: MiniCurvePreviewProps) {
       { padding: { top: 10, right: 12, bottom: 20, left: 30 } },
       calculator,
     );
-    const spectrum = new SpectrumSimulator(56, calculator);
 
     let frameId = 0;
     let lastTime = performance.now();
+    let lastMeterSync = 0;
 
     const draw = (now: number) => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -52,7 +76,11 @@ export function MiniCurvePreview({ bands, bypass }: MiniCurvePreviewProps) {
 
       const deltaSec = (now - lastTime) / 1000;
       lastTime = now;
-      const bins = spectrum.sample(deltaSec, bandsRef.current, bypassRef.current, calculator);
+      const snapshot = spectrumController.sampleForRender(
+        deltaSec,
+        bandsRef.current,
+        bypassRef.current,
+      );
 
       renderer.render(ctx, {
         bands: bandsRef.current,
@@ -60,15 +88,26 @@ export function MiniCurvePreview({ bands, bypass }: MiniCurvePreviewProps) {
         hoveredBandId: null,
         bypass: bypassRef.current,
         interactiveNodes: false,
-        spectrumBins: bins,
+        spectrumBins: snapshot.bins,
       });
+
+      if (now - lastMeterSync >= 50) {
+        lastMeterSync = now;
+        setMeters({
+          peakLeft: snapshot.peakLeft,
+          peakRight: snapshot.peakRight,
+          peakHoldLeft: snapshot.peakHoldLeft,
+          peakHoldRight: snapshot.peakHoldRight,
+          badgeLabel: snapshot.badgeLabel,
+        });
+      }
 
       frameId = requestAnimationFrame(draw);
     };
 
     frameId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frameId);
-  }, []);
+  }, [spectrumController]);
 
   return (
     <div className="canvas-frame" style={{ marginBottom: 10 }}>
@@ -76,6 +115,14 @@ export function MiniCurvePreview({ bands, bypass }: MiniCurvePreviewProps) {
         ref={canvasRef}
         className="eq-canvas eq-canvas--mini"
         aria-label="Live equalizer frequency response preview"
+      />
+      <PeakMeterOverlay
+        peakLeft={meters.peakLeft}
+        peakRight={meters.peakRight}
+        peakHoldLeft={meters.peakHoldLeft}
+        peakHoldRight={meters.peakHoldRight}
+        badgeLabel={meters.badgeLabel}
+        compact
       />
     </div>
   );

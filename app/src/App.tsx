@@ -10,18 +10,22 @@ import { VolumeBalancePanel } from './components/VolumeBalancePanel';
 import { FrequencyResponseCalculator } from './core/dsp/FrequencyResponseCalculator';
 import { AudioGatewayFactory } from './core/gateways/AudioGatewayFactory';
 import type {
+  ApoStatusDto,
   AppSessionDto,
   AudioDeviceDto,
   AutoEqProfileEntry,
   EqBandDto,
   EqMode,
+  MasterVolumeDto,
   PresetDto,
 } from './core/models/AudioTypes';
 import { EqProfileModel } from './core/models/EqProfileModel';
 import { AutoEqCatalogService } from './core/services/AutoEqCatalogService';
+import { LiveSpectrumController } from './core/services/LiveSpectrumController';
 import { PresetService } from './core/services/PresetService';
 
 export function App() {
+  const isTauri = AudioGatewayFactory.isTauriRuntime();
   const gateway = useMemo(() => AudioGatewayFactory.create(), []);
   const autoEqService = useMemo(() => new AutoEqCatalogService(), []);
   const presetService = useMemo(
@@ -29,9 +33,20 @@ export function App() {
     [gateway, autoEqService],
   );
   const calculator = useMemo(() => new FrequencyResponseCalculator(), []);
+  const spectrumController = useMemo(
+    () =>
+      new LiveSpectrumController(gateway, {
+        binCount: 64,
+        allowDemoFallback: !isTauri,
+        calculator,
+      }),
+    [gateway, isTauri, calculator],
+  );
 
   const [devices, setDevices] = useState<AudioDeviceDto[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+  const [masterVolume, setMasterVolume] = useState<MasterVolumeDto>({ level: 0.8, muted: false });
+  const [apoStatus, setApoStatus] = useState<ApoStatusDto | null>(null);
   const [sessions, setSessions] = useState<AppSessionDto[]>([]);
   const [presets, setPresets] = useState<PresetDto[]>([]);
   const [profile, setProfile] = useState<EqProfileModel>(() =>
@@ -40,8 +55,8 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('advanced');
   const [linkedPresetIdForDevice, setLinkedPresetIdForDevice] = useState<string | null>(null);
 
-  const isTauri = AudioGatewayFactory.isTauriRuntime();
   const persistTimerRef = useRef<number | null>(null);
+  const lastAppliedJsonRef = useRef<string>('');
 
   const commitProfile = useCallback(
     (next: EqProfileModel) => {
@@ -50,21 +65,27 @@ export function App() {
         window.clearTimeout(persistTimerRef.current);
       }
       persistTimerRef.current = window.setTimeout(() => {
-        void gateway.applyDspState(next.toDto());
+        const dto = next.toDto();
+        lastAppliedJsonRef.current = JSON.stringify(dto);
+        void gateway.applyDspState(dto);
       }, 24);
     },
     [gateway],
   );
 
-  // Initial hydration from gateway
+  // Initial bootstrap + live spectrum, device, and DSP event subscriptions
   useEffect(() => {
     let active = true;
+    const unsubs: Array<() => void> = [];
+
     async function bootstrap() {
-      const [devList, dspDto, allPresets, appList] = await Promise.all([
+      const [devList, dspDto, allPresets, appList, masterVol, status] = await Promise.all([
         gateway.getAudioDevices(),
         gateway.getDspState(),
         presetService.listAllPresets(),
         gateway.getAppSessions(),
+        gateway.getMasterVolume(),
+        gateway.getApoStatus(),
       ]);
       if (!active) return;
 
@@ -74,25 +95,75 @@ export function App() {
       setSelectedDeviceId(devId);
       setPresets(allPresets);
       setSessions(appList);
+      setMasterVolume(masterVol);
+      setApoStatus(status);
 
       const loadedProfile = EqProfileModel.fromDto(dspDto);
+      lastAppliedJsonRef.current = JSON.stringify(dspDto);
       setProfile(loadedProfile);
       setActiveTab(loadedProfile.mode);
       if (devId) {
         setLinkedPresetIdForDevice(presetService.findSuperPresetIdForDevice(devId));
       }
+
+      await spectrumController.start();
+
+      const unsubDevices = await gateway.subscribeToDevicesChanged((nextDevices) => {
+        if (!active) return;
+        setDevices(nextDevices);
+        const nextDefault = nextDevices.find((d) => d.isDefault) ?? nextDevices[0];
+        if (nextDefault) {
+          setSelectedDeviceId(nextDefault.id);
+          void presetService.resolveSuperPresetForDevice(nextDefault.id).then((linked) => {
+            if (!active) return;
+            setLinkedPresetIdForDevice(linked?.id ?? null);
+            if (linked) {
+              setProfile((prev) => {
+                const applied = prev.applyPreset(linked);
+                void gateway.applyDspState(applied.toDto());
+                return applied;
+              });
+            }
+          });
+        }
+      });
+
+      const unsubDsp = await gateway.subscribeToDspStateChanged((externalDto) => {
+        if (!active) return;
+        const serialized = JSON.stringify(externalDto);
+        if (serialized === lastAppliedJsonRef.current) return;
+        lastAppliedJsonRef.current = serialized;
+        setProfile(EqProfileModel.fromDto(externalDto));
+      });
+
+      if (!active) {
+        unsubDevices();
+        unsubDsp();
+        spectrumController.stop();
+        return;
+      }
+      unsubs.push(unsubDevices, unsubDsp);
     }
 
     void bootstrap();
+
+    const statusInterval = window.setInterval(() => {
+      void gateway.getApoStatus().then((status) => active && setApoStatus(status));
+      void gateway.getMasterVolume().then((vol) => active && setMasterVolume(vol));
+    }, 3000);
+
     return () => {
       active = false;
+      window.clearInterval(statusInterval);
       if (persistTimerRef.current !== null) {
         window.clearTimeout(persistTimerRef.current);
       }
+      spectrumController.stop();
+      unsubs.forEach((fn) => fn());
     };
-  }, [gateway, presetService]);
+  }, [gateway, presetService, spectrumController]);
 
-  // Live VU meter polling when App Mixer tab is open
+  // Live Windows App Mixer VU & session polling (~150 ms while Mixer tab is open)
   useEffect(() => {
     if (activeTab !== 'mixer') return;
     let cancelled = false;
@@ -103,7 +174,7 @@ export function App() {
     };
 
     void poll();
-    const timer = window.setInterval(() => void poll(), 110);
+    const timer = window.setInterval(() => void poll(), 150);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -115,9 +186,18 @@ export function App() {
     const linked = await presetService.resolveSuperPresetForDevice(deviceId);
     setLinkedPresetIdForDevice(linked?.id ?? null);
     if (linked) {
-      const next = profile.applyPreset(linked);
-      commitProfile(next);
+      commitProfile(profile.applyPreset(linked));
     }
+  };
+
+  const handleMasterVolumeChange = (level: number) => {
+    setMasterVolume((prev) => ({ ...prev, level }));
+    void gateway.setMasterVolume(level);
+  };
+
+  const handleMasterMuteToggle = (muted: boolean) => {
+    setMasterVolume((prev) => ({ ...prev, muted }));
+    void gateway.setMasterMute(muted);
   };
 
   const handleSelectTab = (tab: ActiveTab) => {
@@ -151,7 +231,9 @@ export function App() {
 
   const handleAppMute = async (sessionId: string, muted: boolean) => {
     setSessions((prev) =>
-      prev.map((s) => (s.id === sessionId ? { ...s, muted, peakLevel: muted ? 0 : s.peakLevel } : s)),
+      prev.map((s) =>
+        s.id === sessionId ? { ...s, muted, peakLevel: muted ? 0 : s.peakLevel } : s,
+      ),
     );
     await gateway.setAppMute(sessionId, muted);
   };
@@ -164,15 +246,13 @@ export function App() {
 
   const handleSavePreset = async (name: string) => {
     const saved = await presetService.saveUserPreset(name, profile);
-    const updatedList = await presetService.listAllPresets();
-    setPresets(updatedList);
+    setPresets(await presetService.listAllPresets());
     commitProfile(profile.applyPreset(saved));
   };
 
   const handleDeletePreset = async (presetId: string) => {
     await presetService.deleteUserPreset(presetId);
-    const updatedList = await presetService.listAllPresets();
-    setPresets(updatedList);
+    setPresets(await presetService.listAllPresets());
     if (linkedPresetIdForDevice === presetId) {
       setLinkedPresetIdForDevice(null);
     }
@@ -192,8 +272,7 @@ export function App() {
 
   const handleApplyAutoEq = async (entry: AutoEqProfileEntry) => {
     const autoPreset = presetService.createAutoEqPreset(entry);
-    const next = profile.applyPreset(autoPreset);
-    commitProfile(next);
+    commitProfile(profile.applyPreset(autoPreset));
     setActiveTab('expert');
   };
 
@@ -210,15 +289,21 @@ export function App() {
         devices={devices}
         selectedDeviceId={selectedDeviceId}
         enabled={!profile.bypass}
+        apoStatus={apoStatus}
+        isTauri={isTauri}
         onSelectDevice={(id) => void handleSelectDevice(id)}
         onToggleEnabled={() => commitProfile(profile.withBypass(!profile.bypass))}
+        onHideToTray={() => void gateway.hideToTray()}
       />
 
       <VolumeBalancePanel
+        masterVolume={masterVolume}
         preampDb={profile.preampDb}
         balance={profile.balance}
         limiterEnabled={profile.limiterEnabled}
         suggestedPreampDb={suggestedPreampDb}
+        onChangeMasterVolume={handleMasterVolumeChange}
+        onToggleMasterMute={handleMasterMuteToggle}
         onChangePreampDb={(db) => commitProfile(profile.withPreampDb(db))}
         onChangeBalance={(bal) => commitProfile(profile.withBalance(bal))}
         onToggleLimiter={() => commitProfile(profile.withLimiterEnabled(!profile.limiterEnabled))}
@@ -231,6 +316,7 @@ export function App() {
         <BasicEqView
           bands={bandDtos}
           bypass={profile.bypass}
+          spectrumController={spectrumController}
           onChangeBandGain={(id, gainDb) => handleUpdateBand(id, { gainDb })}
           onResetAll={() => commitProfile(profile.resetBands())}
         />
@@ -240,6 +326,7 @@ export function App() {
         <GraphicEqView
           bands={bandDtos}
           bypass={profile.bypass}
+          spectrumController={spectrumController}
           onChangeBandGain={(id, gainDb) => handleUpdateBand(id, { gainDb })}
           onResetAll={() => commitProfile(profile.resetBands())}
         />
@@ -249,6 +336,7 @@ export function App() {
         <ParametricEqCanvas
           bands={bandDtos}
           bypass={profile.bypass}
+          spectrumController={spectrumController}
           onUpdateBand={handleUpdateBand}
           onAddBand={(partial) => commitProfile(profile.addBand(partial))}
           onRemoveBand={(id) => commitProfile(profile.removeBand(id))}
@@ -280,8 +368,14 @@ export function App() {
       )}
 
       <footer className="footer-bar mono">
-        <span>{isTauri ? 'WASAPI / APO Bridge' : 'Preview Mode (Mock Gateway)'}</span>
-        <span>48 kHz · 32-bit Float</span>
+        <span>
+          {apoStatus?.activeOnDefaultDevice
+            ? 'GFX APO · Real-Time Engine'
+            : isTauri
+              ? 'WASAPI Loopback Telemetry'
+              : 'Preview Mode (Mock Gateway)'}
+        </span>
+        <span>{((apoStatus?.sampleRateHz ?? 48000) / 1000).toFixed(0)} kHz · 32-bit Float</span>
       </footer>
     </main>
   );

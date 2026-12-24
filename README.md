@@ -49,29 +49,68 @@ Para el diseño técnico completo, consulta la documentación en `docs/`:
 
 ---
 
-## Estructura planificada del repositorio
+## Estructura del repositorio
 
 ```text
 eqWinMusic/
+├── .github/workflows/     # CI en Windows (MSVC C++20 + Vitest/Vite + Rust/Tauri 2)
 ├── docs/                  # Documentación técnica, estándares POO y roadmap
 ├── native/
-│   ├── eqwin-dsp/         # Clases DSP puras y reutilizables en C++20 (sin dependencias OS)
-│   ├── eqwin-ipc/         # Contrato y clases de memoria compartida lock-free (C++ / Rust)
-│   └── eqwin-apo/         # Adaptador COM Windows GFX APO en C++20 + CMake
+│   ├── eqwin-dsp/         # Clases DSP puras y reutilizables en C++20 + tests unitarios
+│   ├── eqwin-ipc/         # Contrato y clases de memoria compartida lock-free + tests
+│   ├── eqwin-apo/         # Windows GFX APO COM DLL (eqwin_apo.dll) + pipeline tests
+│   └── eqwin-apo-ctl/     # CLI seguro de registro y respaldo/restauración FxProperties
 ├── app/                   # Aplicación de escritorio Tauri 2
-│   ├── src-tauri/         # Backend Rust modular (WASAPI, Tray, IPC, Presets, AutoEQ)
-│   └── src/               # Frontend React + TypeScript (modelos/servicios POO + UI)
-├── assets/                # Íconos, recursos visuales y perfiles base
+│   ├── src-tauri/         # Backend Rust modular (WASAPI, FFT Loopback, Tray, IPC, Presets)
+│   └── src/               # Frontend React + TypeScript (modelos/servicios POO + UI Canvas)
 ├── LICENSE
 └── README.md
 ```
 
 ---
 
+## Compilación y uso rápido (Windows 10/11)
+
+### 1. Frontend y tests (TypeScript / Vitest)
+```powershell
+cd app
+npm install
+npm test
+npm run build
+```
+
+### 2. Aplicación nativa de escritorio (Tauri 2 / Rust + WASAPI)
+```powershell
+# Desde una consola con entorno MSVC (vcvars64.bat) y Rust instalado:
+cd app/src-tauri
+cargo test
+cargo run --release
+```
+La aplicación abre en modo popover junto a la bandeja del sistema con **dispositivos de audio reales**, **volumen maestro Windows**, **App Volume Mixer en vivo** y **analizador de espectro FFT en tiempo real vía WASAPI Loopback**.
+
+### 3. Motor DSP global nativo (`eqwin_apo.dll` + `eqwin_apo_ctl.exe`)
+```powershell
+# Compilar motor DSP, IPC, GFX APO DLL y CLI de registro (entorno MSVC x64):
+cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build native/build
+ctest --test-dir native/build --output-on-failure -V
+
+# (Consola de Administrador) Listar dispositivos e instalar con respaldo automático de FxProperties:
+.\native\build\eqwin-apo-ctl\eqwin_apo_ctl.exe list
+.\native\build\eqwin-apo-ctl\eqwin_apo_ctl.exe install --dll .\native\build\eqwin-apo\eqwin_apo.dll
+
+# Revertir de forma limpia al estado original de Windows:
+.\native\build\eqwin-apo-ctl\eqwin_apo_ctl.exe uninstall
+```
+
+---
+
 ## Estado actual
 
-**Fase 0 — Documentación y arquitectura inicial.**  
-El proyecto se encuentra en fase de diseño y preparación de la estructura base antes de iniciar la implementación del PoC nativo.
+**Producto funcional v0.1 completo (Fases 0–3 implementadas):**
+- Motor DSP C++20, IPC lock-free, Windows GFX APO (`eqwin_apo.dll`) y CLI reversible (`eqwin_apo_ctl.exe`).
+- Backend Rust / Tauri 2 con WASAPI (dispositivos, `IMMNotificationClient`, `IAudioSessionManager2`, `IAudioEndpointVolume`, analizador FFT real con fallback WASAPI Loopback y System Tray).
+- Frontend React/TypeScript POO con 3 modos de EQ, curva paramétrica interactiva + espectro en vivo, Volume Booster + limitador, App Mixer, AutoEQ y Super Presets.
 
 ---
 

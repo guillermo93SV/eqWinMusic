@@ -1,9 +1,14 @@
 import type {
+  ApoStatusDto,
   AppSessionDto,
   AudioDeviceDto,
   DspStateDto,
+  MasterVolumeDto,
   PresetDto,
+  SpectrumFrameDto,
 } from '../models/AudioTypes';
+
+export type UnsubscribeFn = () => void;
 
 /**
  * Dependency Inversion contract decoupling all UI & services
@@ -14,9 +19,18 @@ export interface IAudioGateway {
   getAppSessions(): Promise<AppSessionDto[]>;
   setAppVolume(sessionId: string, volume: number): Promise<void>;
   setAppMute(sessionId: string, muted: boolean): Promise<void>;
+  getMasterVolume(): Promise<MasterVolumeDto>;
+  setMasterVolume(level: number): Promise<void>;
+  setMasterMute(muted: boolean): Promise<void>;
+  getApoStatus(): Promise<ApoStatusDto>;
+  getSpectrumFrame(): Promise<SpectrumFrameDto>;
+  subscribeToSpectrum(callback: (frame: SpectrumFrameDto) => void): Promise<UnsubscribeFn>;
+  subscribeToDevicesChanged(callback: (devices: AudioDeviceDto[]) => void): Promise<UnsubscribeFn>;
+  subscribeToDspStateChanged(callback: (state: DspStateDto) => void): Promise<UnsubscribeFn>;
   getDspState(): Promise<DspStateDto>;
   applyDspState(state: DspStateDto): Promise<void>;
   listPresets(): Promise<PresetDto[]>;
   savePreset(preset: PresetDto): Promise<PresetDto>;
   deletePreset(presetId: string): Promise<void>;
+  hideToTray(): Promise<void>;
 }

@@ -1,14 +1,20 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import type {
+  ApoStatusDto,
   AppSessionDto,
   AudioDeviceDto,
   DspStateDto,
+  MasterVolumeDto,
   PresetDto,
+  SpectrumFrameDto,
 } from '../models/AudioTypes';
-import type { IAudioGateway } from './IAudioGateway';
+import type { IAudioGateway, UnsubscribeFn } from './IAudioGateway';
 
 /**
- * Production Tauri 2 IPC gateway invoking Rust backend commands directly.
+ * Production Tauri 2 IPC gateway invoking Rust backend commands
+ * and subscribing to real-time Windows WASAPI / APO events.
  */
 export class TauriAudioGateway implements IAudioGateway {
   async getAudioDevices(): Promise<AudioDeviceDto[]> {
@@ -25,6 +31,48 @@ export class TauriAudioGateway implements IAudioGateway {
 
   async setAppMute(sessionId: string, muted: boolean): Promise<void> {
     await invoke<void>('set_app_mute', { sessionId, muted });
+  }
+
+  async getMasterVolume(): Promise<MasterVolumeDto> {
+    return invoke<MasterVolumeDto>('get_master_volume');
+  }
+
+  async setMasterVolume(level: number): Promise<void> {
+    await invoke<void>('set_master_volume', { level });
+  }
+
+  async setMasterMute(muted: boolean): Promise<void> {
+    await invoke<void>('set_master_mute', { muted });
+  }
+
+  async getApoStatus(): Promise<ApoStatusDto> {
+    return invoke<ApoStatusDto>('get_apo_status');
+  }
+
+  async getSpectrumFrame(): Promise<SpectrumFrameDto> {
+    return invoke<SpectrumFrameDto>('get_spectrum_frame');
+  }
+
+  async subscribeToSpectrum(callback: (frame: SpectrumFrameDto) => void): Promise<UnsubscribeFn> {
+    return listen<SpectrumFrameDto>('eqwin://spectrum-frame', (event) => {
+      callback(event.payload);
+    });
+  }
+
+  async subscribeToDevicesChanged(
+    callback: (devices: AudioDeviceDto[]) => void,
+  ): Promise<UnsubscribeFn> {
+    return listen<AudioDeviceDto[]>('eqwin://devices-changed', (event) => {
+      callback(event.payload);
+    });
+  }
+
+  async subscribeToDspStateChanged(
+    callback: (state: DspStateDto) => void,
+  ): Promise<UnsubscribeFn> {
+    return listen<DspStateDto>('eqwin://dsp-state-changed', (event) => {
+      callback(event.payload);
+    });
   }
 
   async getDspState(): Promise<DspStateDto> {
@@ -45,5 +93,9 @@ export class TauriAudioGateway implements IAudioGateway {
 
   async deletePreset(presetId: string): Promise<void> {
     await invoke<void>('delete_preset', { presetId });
+  }
+
+  async hideToTray(): Promise<void> {
+    await getCurrentWindow().hide();
   }
 }

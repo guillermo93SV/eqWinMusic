@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  native-cpp:
+    name: Native C++20 (DSP, IPC, GFX APO)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSVC Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure CMake
+        shell: pwsh
+        run: cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Native Targets
+        shell: pwsh
+        run: cmake --build native/build --parallel
+
+      - name: Run C++ Unit Tests
+        shell: pwsh
+        run: ctest --test-dir native/build --output-on-failure -V
+
+  frontend-ts:
+    name: Frontend (TypeScript, Vitest, Vite Build)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Vitest Suite
+        run: npm test
+
+      - name: Production Build
+        run: npm run build
+
+  backend-rust:
+    name: Backend (Rust / Tauri 2 / WASAPI)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Build Frontend Dist for Tauri
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Run Rust Unit Tests
+        working-directory: app/src-tauri
+        run: cargo test --verbose
+
+      - name: Check Release Build
+        working-directory: app/src-tauri
+        run: cargo check --release

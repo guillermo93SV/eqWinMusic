@@ -1,0 +1,69 @@
+import { describe, expect, it, vi } from 'vitest';
+import { MockAudioGateway } from '../gateways/MockAudioGateway';
+import { EqProfileModel } from '../models/EqProfileModel';
+
+describe('MockAudioGateway (Sprint 2 Extensions)', () => {
+  it('manages Windows master volume clamping and mute state', async () => {
+    const gateway = new MockAudioGateway();
+
+    const initial = await gateway.getMasterVolume();
+    expect(initial.level).toBeGreaterThan(0);
+    expect(initial.muted).toBe(false);
+
+    await gateway.setMasterVolume(1.5);
+    expect((await gateway.getMasterVolume()).level).toBe(1);
+
+    await gateway.setMasterVolume(-0.4);
+    expect((await gateway.getMasterVolume()).level).toBe(0);
+
+    await gateway.setMasterMute(true);
+    expect((await gateway.getMasterVolume()).muted).toBe(true);
+
+    // Muted master should silence spectrum peaks
+    const frame = await gateway.getSpectrumFrame();
+    expect(frame.bins).toHaveLength(64);
+    expect(frame.peakLeft).toBe(0);
+    expect(frame.peakRight).toBe(0);
+  });
+
+  it('returns valid APO status and handles hideToTray safely', async () => {
+    const gateway = new MockAudioGateway();
+    const status = await gateway.getApoStatus();
+
+    expect(status.sharedMemoryMode).toBe('memory');
+    expect(status.sampleRateHz).toBe(48000);
+    expect(typeof status.dllRegistered).toBe('boolean');
+    expect(typeof status.activeOnDefaultDevice).toBe('boolean');
+
+    await expect(gateway.hideToTray()).resolves.toBeUndefined();
+  });
+
+  it('supports reactive subscriptions for spectrum, DSP state, and devices', async () => {
+    vi.useFakeTimers();
+    try {
+      const gateway = new MockAudioGateway();
+
+      const spectrumCb = vi.fn();
+      const unsubSpectrum = await gateway.subscribeToSpectrum(spectrumCb);
+      vi.advanceTimersByTime(100);
+      expect(spectrumCb).toHaveBeenCalled();
+      const callsBeforeStop = spectrumCb.mock.calls.length;
+      unsubSpectrum();
+      vi.advanceTimersByTime(100);
+      expect(spectrumCb.mock.calls.length).toBe(callsBeforeStop);
+
+      const dspCb = vi.fn();
+      const unsubDsp = await gateway.subscribeToDspStateChanged(dspCb);
+      const nextDsp = EqProfileModel.createDefault('basic').withBypass(true).toDto();
+      await gateway.applyDspState(nextDsp);
+      expect(dspCb).toHaveBeenCalledWith(nextDsp);
+      unsubDsp();
+
+      const devCb = vi.fn();
+      const unsubDev = await gateway.subscribeToDevicesChanged(devCb);
+      unsubDev();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

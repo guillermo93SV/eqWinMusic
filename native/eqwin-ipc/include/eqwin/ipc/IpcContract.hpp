@@ -12,6 +12,9 @@ inline constexpr uint32_t EQWIN_IPC_VERSION = 1u;
 inline constexpr uint32_t EQWIN_MAX_BANDS = 32u;
 inline constexpr uint32_t EQWIN_TELEMETRY_SAMPLES = 2048u;
 
+inline constexpr const wchar_t* EQWIN_SHM_GLOBAL_NAME = L"Global\\eqWinMusic_Shared_v1";
+inline constexpr const wchar_t* EQWIN_SHM_LOCAL_NAME = L"Local\\eqWinMusic_Shared_v1";
+
 static_assert((EQWIN_TELEMETRY_SAMPLES & (EQWIN_TELEMETRY_SAMPLES - 1u)) == 0u,
               "EQWIN_TELEMETRY_SAMPLES must be a power of two");
 
@@ -113,5 +116,7 @@ struct alignas(64) SharedMemoryLayout {
 static_assert(alignof(SharedMemoryLayout) == 64u);
 static_assert(offsetof(SharedMemoryLayout, parameters) == 0u);
 static_assert(offsetof(SharedMemoryLayout, telemetry) == sizeof(SeqlockBlock));
+static_assert(sizeof(SharedMemoryLayout) == 9536u,
+              "SharedMemoryLayout must be exactly 9536 bytes (SeqlockBlock + TelemetryRingLayout)");
 
 } // namespace eqwin::ipc

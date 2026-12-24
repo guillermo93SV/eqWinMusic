@@ -3,11 +3,13 @@ import { RotateCcw } from 'lucide-react';
 import { AudioMath } from '../core/models/AudioMath';
 import type { EqBandDto } from '../core/models/AudioTypes';
 import { EqProfileModel } from '../core/models/EqProfileModel';
+import type { LiveSpectrumController } from '../core/services/LiveSpectrumController';
 import { MiniCurvePreview } from './MiniCurvePreview';
 
 export interface BasicEqViewProps {
   readonly bands: readonly EqBandDto[];
   readonly bypass: boolean;
+  readonly spectrumController: LiveSpectrumController;
   readonly onChangeBandGain: (bandId: string, gainDb: number) => void;
   readonly onResetAll: () => void;
 }
@@ -17,6 +19,7 @@ const BASIC_LABELS = ['Bass', 'Mids', 'Treble'];
 export function BasicEqView({
   bands,
   bypass,
+  spectrumController,
   onChangeBandGain,
   onResetAll,
 }: BasicEqViewProps) {
@@ -32,7 +35,11 @@ export function BasicEqView({
         </button>
       </div>
 
-      <MiniCurvePreview bands={displayBands} bypass={bypass} />
+      <MiniCurvePreview
+        bands={displayBands}
+        bypass={bypass}
+        spectrumController={spectrumController}
+      />
 
       <div className="basic-grid">
         {displayBands.map((band, index) => {

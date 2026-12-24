@@ -1,15 +1,18 @@
 use std::sync::{Arc, RwLock};
 
-use crate::audio::{AppSessionMixer, AudioDeviceProvider};
+use crate::audio::{AppSessionMixer, AudioDeviceProvider, EndpointVolumeController};
 use crate::domain::error::{EqWinError, EqWinResult};
-use crate::domain::models::{AppSessionDto, AudioDeviceDto, DspStateDto, PresetDto};
+use crate::domain::models::{
+    AppSessionDto, AudioDeviceDto, DspStateDto, MasterVolumeDto, PresetDto,
+};
 use crate::ipc::DspBridge;
 use crate::presets::PresetRepository;
 
-/// Thin application facade coordinating injected audio, IPC, and preset collaborators.
+/// Thin application facade coordinating injected audio, master volume, IPC, and preset collaborators.
 pub struct EqController {
     device_provider: Arc<dyn AudioDeviceProvider>,
     session_mixer: Arc<dyn AppSessionMixer>,
+    endpoint_volume: Arc<dyn EndpointVolumeController>,
     dsp_bridge: Arc<dyn DspBridge>,
     preset_repository: Arc<dyn PresetRepository>,
     current_dsp_state: RwLock<DspStateDto>,
@@ -20,6 +23,7 @@ impl EqController {
     pub fn new(
         device_provider: Arc<dyn AudioDeviceProvider>,
         session_mixer: Arc<dyn AppSessionMixer>,
+        endpoint_volume: Arc<dyn EndpointVolumeController>,
         dsp_bridge: Arc<dyn DspBridge>,
         preset_repository: Arc<dyn PresetRepository>,
     ) -> Self {
@@ -29,6 +33,7 @@ impl EqController {
         Self {
             device_provider,
             session_mixer,
+            endpoint_volume,
             dsp_bridge,
             preset_repository,
             current_dsp_state: RwLock::new(initial_state),
@@ -61,6 +66,24 @@ impl EqController {
         self.session_mixer.set_session_mute(session_id, muted)
     }
 
+    pub fn get_master_volume(&self) -> EqWinResult<MasterVolumeDto> {
+        self.endpoint_volume.get_master_volume()
+    }
+
+    pub fn set_master_volume(&self, level: f32) -> EqWinResult<()> {
+        if !level.is_finite() {
+            return Err(EqWinError::Validation(
+                "Master volume must be a finite float".to_string(),
+            ));
+        }
+        self.endpoint_volume
+            .set_master_volume(level.clamp(0.0, 1.0))
+    }
+
+    pub fn set_master_mute(&self, muted: bool) -> EqWinResult<()> {
+        self.endpoint_volume.set_master_mute(muted)
+    }
+
     pub fn get_dsp_state(&self) -> EqWinResult<DspStateDto> {
         self.current_dsp_state
             .read()
@@ -78,6 +101,37 @@ impl EqController {
             .map_err(|_| EqWinError::IpcError("DSP state lock poisoned".to_string()))?;
         *guard = sanitized;
         Ok(())
+    }
+
+    /// Automatically applies any Super Preset bound to `device_id`, returning the new state if matched.
+    pub fn apply_super_preset_for_device(&self, device_id: &str) -> EqWinResult<Option<DspStateDto>> {
+        if device_id.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let presets = self.preset_repository.list_all()?;
+        let Some(matched) = presets
+            .into_iter()
+            .find(|preset| preset.device_id.as_deref() == Some(device_id))
+        else {
+            return Ok(None);
+        };
+
+        let current = self.get_dsp_state()?;
+        let updated = DspStateDto {
+            bypass: current.bypass,
+            preamp_db: matched.preamp_db,
+            balance: current.balance,
+            limiter_enabled: current.limiter_enabled,
+            limiter_ceiling_db: current.limiter_ceiling_db,
+            mode: matched.mode,
+            active_preset_id: Some(matched.id),
+            bands: matched.bands,
+        }
+        .sanitized();
+
+        self.apply_dsp_state(updated.clone())?;
+        Ok(Some(updated))
     }
 
     pub fn is_dsp_connected(&self) -> bool {
@@ -153,6 +207,26 @@ mod tests {
         }
     }
 
+    struct MockEndpointVolume {
+        state: Mutex<MasterVolumeDto>,
+    }
+
+    impl EndpointVolumeController for MockEndpointVolume {
+        fn get_master_volume(&self) -> EqWinResult<MasterVolumeDto> {
+            Ok(*self.state.lock().unwrap())
+        }
+
+        fn set_master_volume(&self, level: f32) -> EqWinResult<()> {
+            self.state.lock().unwrap().level = level;
+            Ok(())
+        }
+
+        fn set_master_mute(&self, muted: bool) -> EqWinResult<()> {
+            self.state.lock().unwrap().muted = muted;
+            Ok(())
+        }
+    }
+
     fn build_test_harness() -> (EqController, Arc<InMemoryDspBridge>) {
         let devices = Arc::new(MockDeviceProvider {
             devices: vec![
@@ -185,15 +259,22 @@ mod tests {
             }]),
         });
 
+        let master = Arc::new(MockEndpointVolume {
+            state: Mutex::new(MasterVolumeDto {
+                level: 0.65,
+                muted: false,
+            }),
+        });
+
         let bridge = Arc::new(InMemoryDspBridge::new());
         let repo = Arc::new(InMemoryPresetRepository::new());
 
-        let controller = EqController::new(devices, mixer, bridge.clone(), repo);
+        let controller = EqController::new(devices, mixer, master, bridge.clone(), repo);
         (controller, bridge)
     }
 
     #[test]
-    fn lists_devices_and_controls_per_app_sessions() {
+    fn lists_devices_and_controls_per_app_sessions_and_master_volume() {
         let (controller, _bridge) = build_test_harness();
 
         let devices = controller.get_audio_devices().unwrap();
@@ -206,6 +287,13 @@ mod tests {
         let sessions = controller.get_app_sessions().unwrap();
         assert_eq!(sessions[0].volume, 1.0);
         assert!(sessions[0].muted);
+
+        assert_eq!(controller.get_master_volume().unwrap().level, 0.65);
+        controller.set_master_volume(1.5).unwrap();
+        controller.set_master_mute(true).unwrap();
+        let master = controller.get_master_volume().unwrap();
+        assert_eq!(master.level, 1.0);
+        assert!(master.muted);
 
         let err = controller.set_app_volume("missing-session", 0.5);
         assert!(matches!(err, Err(EqWinError::SessionNotFound(_))));
@@ -234,6 +322,45 @@ mod tests {
         assert_eq!(snapshot.balance, -0.25);
         assert_eq!(snapshot.active_band_count, 3);
         assert_eq!(snapshot.bands[0].gain_db, 6.0);
+    }
+
+    #[test]
+    fn auto_applies_super_preset_when_default_device_changes() {
+        let (controller, bridge) = build_test_harness();
+
+        let saved = controller
+            .save_preset(PresetDto {
+                id: String::new(),
+                name: "Sony WH-1000XM5 Profile".into(),
+                category: PresetCategory::User,
+                mode: EqMode::Expert,
+                preamp_db: -3.5,
+                bands: vec![EqBandDto {
+                    id: "b1".into(),
+                    filter_type: FilterType::LowShelf,
+                    frequency_hz: 90.0,
+                    gain_db: -4.0,
+                    q_factor: 0.71,
+                    channel_mask: ChannelMask::Both,
+                    enabled: true,
+                }],
+                device_id: Some("dev-1".into()),
+            })
+            .unwrap();
+
+        let applied = controller
+            .apply_super_preset_for_device("dev-1")
+            .unwrap()
+            .expect("linked super preset should apply");
+        assert_eq!(applied.active_preset_id.as_deref(), Some(saved.id.as_str()));
+        assert_eq!(applied.preamp_db, -3.5);
+        assert_eq!(applied.bands.len(), 1);
+        assert_eq!(bridge.latest_snapshot().unwrap().preamp_db, -3.5);
+
+        assert!(controller
+            .apply_super_preset_for_device("unmapped-dev")
+            .unwrap()
+            .is_none());
     }
 
     #[test]

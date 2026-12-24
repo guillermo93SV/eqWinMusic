@@ -2,11 +2,13 @@ import type { CSSProperties } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { AudioMath } from '../core/models/AudioMath';
 import type { EqBandDto } from '../core/models/AudioTypes';
+import type { LiveSpectrumController } from '../core/services/LiveSpectrumController';
 import { MiniCurvePreview } from './MiniCurvePreview';
 
 export interface GraphicEqViewProps {
   readonly bands: readonly EqBandDto[];
   readonly bypass: boolean;
+  readonly spectrumController: LiveSpectrumController;
   readonly onChangeBandGain: (bandId: string, gainDb: number) => void;
   readonly onResetAll: () => void;
 }
@@ -14,6 +16,7 @@ export interface GraphicEqViewProps {
 export function GraphicEqView({
   bands,
   bypass,
+  spectrumController,
   onChangeBandGain,
   onResetAll,
 }: GraphicEqViewProps) {
@@ -27,7 +30,7 @@ export function GraphicEqView({
         </button>
       </div>
 
-      <MiniCurvePreview bands={bands} bypass={bypass} />
+      <MiniCurvePreview bands={bands} bypass={bypass} spectrumController={spectrumController} />
 
       <div className="graphic-faders">
         {bands.map((band) => {

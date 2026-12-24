@@ -14,3 +14,5 @@ endif()
 
 add_subdirectory(eqwin-ipc)
 add_subdirectory(eqwin-dsp)
+add_subdirectory(eqwin-apo)
+add_subdirectory(eqwin-apo-ctl)

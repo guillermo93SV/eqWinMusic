@@ -1,44 +1,102 @@
 import type { CSSProperties } from 'react';
-import { ShieldCheck, SlidersHorizontal, Sparkles, Volume2 } from 'lucide-react';
+import {
+  Gauge,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { AudioMath } from '../core/models/AudioMath';
+import type { MasterVolumeDto } from '../core/models/AudioTypes';
 
 export interface VolumeBalancePanelProps {
+  readonly masterVolume: MasterVolumeDto;
   readonly preampDb: number;
   readonly balance: number;
   readonly limiterEnabled: boolean;
   readonly suggestedPreampDb: number;
+  readonly onChangeMasterVolume: (level: number) => void;
+  readonly onToggleMasterMute: (muted: boolean) => void;
   readonly onChangePreampDb: (preampDb: number) => void;
   readonly onChangeBalance: (balance: number) => void;
   readonly onToggleLimiter: () => void;
   readonly onApplyAutoPreamp: () => void;
 }
 
+const PREAMP_UI_MIN = -12;
+const PREAMP_UI_MAX = 12;
+
 export function VolumeBalancePanel({
+  masterVolume,
   preampDb,
   balance,
   limiterEnabled,
   suggestedPreampDb,
+  onChangeMasterVolume,
+  onToggleMasterMute,
   onChangePreampDb,
   onChangeBalance,
   onToggleLimiter,
   onApplyAutoPreamp,
 }: VolumeBalancePanelProps) {
-  const volumePct = AudioMath.preampDbToVolumePercent(preampDb);
-  const isBoosting = volumePct > 100;
-  const volProgress = `${(volumePct / 200) * 100}%`;
+  const masterPct = Math.round(AudioMath.clamp(masterVolume.level, 0, 1) * 100);
+  const clampedPreamp = AudioMath.clamp(preampDb, PREAMP_UI_MIN, PREAMP_UI_MAX);
+  const isBoosting = clampedPreamp > 0.1;
+  const preampProgress = `${((clampedPreamp - PREAMP_UI_MIN) / (PREAMP_UI_MAX - PREAMP_UI_MIN)) * 100}%`;
   const balanceProgress = `${((balance + 1) / 2) * 100}%`;
 
-  const handleVolumeChange = (pct: number) => {
-    onChangePreampDb(AudioMath.volumePercentToPreampDb(pct));
-  };
-
   return (
-    <section className="hw-card volume-panel bypass-dim" aria-label="Volume Booster and Stereo Balance">
+    <section
+      className="hw-card volume-panel"
+      aria-label="Windows Master Volume, DSP Preamp Booster, and Stereo Balance"
+    >
+      {/* 1. Windows System Master Output Volume (always live even if EQ bypassed) */}
       <div className="control-row">
         <div className="control-row-header">
-          <label htmlFor="volume-booster-slider" className="control-label">
+          <label htmlFor="master-volume-slider" className="control-label">
             <Volume2 size={14} aria-hidden="true" />
-            <span>Volume Booster</span>
+            <span>Master Volume</span>
+            <span className="section-tag">Windows</span>
+          </label>
+          <span className={`value-pill mono ${masterVolume.muted ? 'value-pill--danger' : ''}`}>
+            {masterVolume.muted ? 'MUTED' : `${masterPct}%`}
+          </span>
+        </div>
+
+        <div className="master-slider-wrap">
+          <button
+            type="button"
+            className={`icon-btn icon-btn--sm ${masterVolume.muted ? 'icon-btn--danger' : ''}`}
+            aria-label={masterVolume.muted ? 'Unmute master volume' : 'Mute master volume'}
+            onClick={() => onToggleMasterMute(!masterVolume.muted)}
+          >
+            {masterVolume.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+          </button>
+
+          <input
+            id="master-volume-slider"
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={masterPct}
+            aria-valuetext={masterVolume.muted ? 'Muted' : `${masterPct}%`}
+            className={`eq-range eq-range--master ${masterVolume.muted ? 'eq-range--muted' : ''}`}
+            style={{ '--slider-progress': `${masterPct}%` } as CSSProperties}
+            onChange={(e) => onChangeMasterVolume(Number(e.target.value) / 100)}
+          />
+        </div>
+      </div>
+
+      <div className="panel-divider" aria-hidden="true" />
+
+      {/* 2. DSP Preamp / Booster (-12 dB .. +12 dB) */}
+      <div className="control-row bypass-dim">
+        <div className="control-row-header">
+          <label htmlFor="dsp-preamp-slider" className="control-label">
+            <Gauge size={14} aria-hidden="true" />
+            <span>DSP Preamp / Booster</span>
           </label>
           <div className="control-actions">
             {suggestedPreampDb < -0.2 && Math.abs(preampDb - suggestedPreampDb) > 0.3 && (
@@ -70,28 +128,37 @@ export function VolumeBalancePanel({
               <span>Limiter {limiterEnabled ? 'ON' : 'OFF'}</span>
             </button>
             <span className={`value-pill mono ${isBoosting ? 'value-pill--boost' : ''}`}>
-              {volumePct}% · {AudioMath.formatDb(preampDb)}
+              {AudioMath.formatDb(preampDb)}
             </span>
           </div>
         </div>
 
-        <input
-          id="volume-booster-slider"
-          type="range"
-          min={0}
-          max={200}
-          step={1}
-          value={volumePct}
-          aria-valuetext={`${volumePct}% (${AudioMath.formatDb(preampDb)})`}
-          className={`eq-range ${isBoosting ? 'eq-range--boost' : ''}`}
-          style={{ '--slider-progress': volProgress } as CSSProperties}
-          onChange={(e) => handleVolumeChange(Number(e.target.value))}
-          onDoubleClick={() => onChangePreampDb(0)}
-          title="Double-click to reset to 100% (0.0 dB)"
-        />
+        <div className="preamp-slider-wrap">
+          <span className="balance-end mono" aria-hidden="true">
+            -12
+          </span>
+          <input
+            id="dsp-preamp-slider"
+            type="range"
+            min={PREAMP_UI_MIN}
+            max={PREAMP_UI_MAX}
+            step={0.5}
+            value={clampedPreamp}
+            aria-valuetext={AudioMath.formatDb(preampDb)}
+            className={`eq-range ${isBoosting ? 'eq-range--boost' : ''}`}
+            style={{ '--slider-progress': preampProgress } as CSSProperties}
+            onChange={(e) => onChangePreampDb(Number(e.target.value))}
+            onDoubleClick={() => onChangePreampDb(0)}
+            title="Double-click to reset to 0.0 dB unity gain"
+          />
+          <span className="balance-end mono" aria-hidden="true">
+            +12
+          </span>
+        </div>
       </div>
 
-      <div className="control-row">
+      {/* 3. L / R Stereo Balance */}
+      <div className="control-row bypass-dim">
         <div className="control-row-header">
           <label htmlFor="stereo-balance-slider" className="control-label">
             <SlidersHorizontal size={14} aria-hidden="true" />
@@ -101,7 +168,9 @@ export function VolumeBalancePanel({
         </div>
 
         <div className="balance-slider-wrap">
-          <span className="balance-end" aria-hidden="true">L</span>
+          <span className="balance-end" aria-hidden="true">
+            L
+          </span>
           <input
             id="stereo-balance-slider"
             type="range"
@@ -116,7 +185,9 @@ export function VolumeBalancePanel({
             onDoubleClick={() => onChangeBalance(0)}
             title="Double-click to reset to Center"
           />
-          <span className="balance-end" aria-hidden="true">R</span>
+          <span className="balance-end" aria-hidden="true">
+            R
+          </span>
         </div>
       </div>
     </section>

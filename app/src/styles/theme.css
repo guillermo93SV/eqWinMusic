@@ -119,6 +119,10 @@ body {
   cursor: pointer;
 }
 
+.eq-range--master {
+  --slider-fill-color: var(--accent-blue);
+}
+
 .eq-range--boost {
   --slider-fill-color: var(--boost-amber);
 }
