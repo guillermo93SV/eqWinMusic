@@ -127,6 +127,11 @@ pub fn run() {
     let preferred_render_for_setup = services.preferred_render_device_id.clone();
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // If the user launches eqWinMusic a second time (Start Menu, shortcut, installer),
+            // never spawn duplicate audio engines — bring the running window to the front.
+            TrayManager::show_and_focus(app);
+        }))
         .manage(services.controller)
         .manage(services.capture_provider)
         .manage(services.apo_inspector)
@@ -235,6 +240,10 @@ mod config_regression_tests {
         assert!(
             cargo_toml.contains("custom-protocol = [\"tauri/custom-protocol\"]"),
             "Cargo.toml must wire custom-protocol to tauri/custom-protocol"
+        );
+        assert!(
+            cargo_toml.contains("tauri-plugin-single-instance"),
+            "Cargo.toml must keep tauri-plugin-single-instance to prevent duplicate audio engines"
         );
     }
 

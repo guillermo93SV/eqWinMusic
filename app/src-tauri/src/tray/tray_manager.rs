@@ -55,6 +55,15 @@ impl TrayManager {
         Ok(())
     }
 
+    /// Brings the existing main window to the foreground (restoring from Tray or minimized state).
+    pub fn show_and_focus<R: Runtime>(app: &AppHandle<R>) {
+        if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+
     /// Toggles visibility and focus of the main window, restoring it if minimized.
     pub fn toggle_popover<R: Runtime>(app: &AppHandle<R>) {
         if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
@@ -63,9 +72,7 @@ impl TrayManager {
             if visible && !minimized {
                 let _ = window.hide();
             } else {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
+                Self::show_and_focus(app);
             }
         }
     }
