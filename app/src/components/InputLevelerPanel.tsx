@@ -59,14 +59,8 @@ export function InputLevelerPanel({
   }%`;
 
   const formattedIn =
-    inputRmsDbfs <= -59.5 ? 'IN -∞ dBFS' : `IN ${inputRmsDbfs.toFixed(1)} dBFS`;
+    inputRmsDbfs <= -59.5 ? '-∞ dBFS' : `${inputRmsDbfs.toFixed(1)} dBFS`;
   const formattedGain = AudioMath.formatDb(liveGainDb);
-  const gainPillClass =
-    gainGeom.direction === 'boost'
-      ? 'value-pill mono value-pill--leveler-boost'
-      : gainGeom.direction === 'duck'
-        ? 'value-pill mono value-pill--boost'
-        : 'value-pill mono';
 
   return (
     <section
@@ -105,8 +99,6 @@ export function InputLevelerPanel({
         )}
 
         <div className="control-actions">
-          <span className="leveler-rms-pill mono">{formattedIn}</span>
-          <span className={gainPillClass}>{formattedGain}</span>
           <button
             type="button"
             role="switch"
@@ -126,7 +118,7 @@ export function InputLevelerPanel({
           <div className="leveler-meter-group">
             <div className="inspector-field-head">
               <span>Input Loudness (RMS)</span>
-              <span className="mono">Target {inputLeveler.targetDbfs.toFixed(1)} dBFS</span>
+              <span className="mono">{formattedIn}</span>
             </div>
             <div
               className="leveler-rms-track"

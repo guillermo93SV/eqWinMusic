@@ -13,7 +13,6 @@ import { BasicEqView } from './BasicEqView';
 import { EpicenterPanel } from './EpicenterPanel';
 import { GraphicEqView } from './GraphicEqView';
 import { InputLevelerPanel } from './InputLevelerPanel';
-import { OutputStagePanel } from './OutputStagePanel';
 import { ParametricEqCanvas } from './ParametricEqCanvas';
 
 export interface RackModuleEditorProps {
@@ -27,14 +26,7 @@ export interface RackModuleEditorProps {
   readonly inputRmsDbfs: number;
   readonly inputLevelerGainDb: number;
   readonly epicenterGrDb: number;
-  readonly preampDb: number;
-  readonly suggestedPreampDb: number;
-  readonly limiterEnabled: boolean;
-  readonly limiterGainReductionDb: number;
-  readonly engineActive: boolean;
-  readonly balance: number;
   readonly bypass: boolean;
-  readonly clipLatched: boolean;
   readonly spectrumController: LiveSpectrumController;
   readonly inline?: boolean;
   readonly onSelectEqMode: (mode: EqMode) => void;
@@ -45,11 +37,6 @@ export interface RackModuleEditorProps {
   readonly onResetEq: () => void;
   readonly onChangeEpicenter: (patch: Partial<EpicenterDto>) => void;
   readonly onChangeInputLeveler: (patch: Partial<InputLevelerDto>) => void;
-  readonly onChangePreampDb: (preampDb: number) => void;
-  readonly onToggleLimiter: () => void;
-  readonly onApplyAutoPreamp: () => void;
-  readonly onChangeBalance: (balance: number) => void;
-  readonly onResetClip: () => void;
 }
 
 const EQ_MODE_OPTIONS: readonly { id: EqMode; label: string }[] = [
@@ -60,7 +47,7 @@ const EQ_MODE_OPTIONS: readonly { id: EqMode; label: string }[] = [
 
 /**
  * Clean, single-focus module editor panel rendering only the controls for
- * the selected rack node (EQ + Shelves, Epicenter Bass, Auto-Leveler, or PFM + Limiter).
+ * the selected rack node (EQ + Shelves, Epicenter Bass, or Auto-Leveler).
  */
 export function RackModuleEditor({
   selectedModuleId,
@@ -73,14 +60,7 @@ export function RackModuleEditor({
   inputRmsDbfs,
   inputLevelerGainDb,
   epicenterGrDb,
-  preampDb,
-  suggestedPreampDb,
-  limiterEnabled,
-  limiterGainReductionDb,
-  engineActive,
-  balance,
   bypass,
-  clipLatched,
   spectrumController,
   inline = false,
   onSelectEqMode,
@@ -91,11 +71,6 @@ export function RackModuleEditor({
   onResetEq,
   onChangeEpicenter,
   onChangeInputLeveler,
-  onChangePreampDb,
-  onToggleLimiter,
-  onApplyAutoPreamp,
-  onChangeBalance,
-  onResetClip,
 }: RackModuleEditorProps) {
   const shellClass = inline
     ? `rack-editor rack-editor--inline rack-editor--${selectedModuleId}`
@@ -196,26 +171,6 @@ export function RackModuleEditor({
           appliedGainDb={inputLevelerGainDb}
           embedded
           onChange={onChangeInputLeveler}
-        />
-      )}
-
-      {selectedModuleId === 'output' && (
-        <OutputStagePanel
-          preampDb={preampDb}
-          suggestedPreampDb={suggestedPreampDb}
-          limiterEnabled={limiterEnabled}
-          limiterGainReductionDb={limiterGainReductionDb}
-          engineActive={engineActive}
-          epicenter={epicenter}
-          balance={balance}
-          clipLatched={clipLatched}
-          embedded
-          onChangePreampDb={onChangePreampDb}
-          onToggleLimiter={onToggleLimiter}
-          onApplyAutoPreamp={onApplyAutoPreamp}
-          onChangePfmHz={(pfmSubsonicHz) => onChangeEpicenter({ pfmSubsonicHz })}
-          onChangeBalance={onChangeBalance}
-          onResetClip={onResetClip}
         />
       )}
     </div>

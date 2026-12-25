@@ -1,11 +1,11 @@
-import { OutputMeterMath } from '../dsp/OutputMeterMath';
 import { AudioMath } from './AudioMath';
-import type { EngineStatusDto, EqMode, MasterVolumeDto } from './AudioTypes';
+import type { EngineStatusDto, EqMode } from './AudioTypes';
 import { isAuxPassFilterBand } from './EqModeTemplates';
 import type { EqProfileModel } from './EqProfileModel';
 
-export type RackModuleId = 'leveler' | 'epicenter' | 'eq' | 'output';
-export type RackTerminalId = 'in' | 'out';
+export type RackModuleId = 'leveler' | 'epicenter' | 'eq';
+export type SignalStageId = RackModuleId | 'output';
+export type RackTerminalId = 'in';
 export type RackNodeId = RackTerminalId | RackModuleId;
 export type RackAccent = 'neutral' | 'steel' | 'orange' | 'brass' | 'sage';
 
@@ -37,33 +37,28 @@ export interface RackCableState {
 export interface SignalRackSnapshotInput {
   readonly profile: EqProfileModel;
   readonly engineStatus: EngineStatusDto | null;
-  readonly masterVolume: MasterVolumeDto;
-  readonly outputDeviceName: string;
   readonly outputPeakDbfs: number;
   readonly eqPeakBoostDb: number;
-  readonly clipLatched?: boolean;
 }
 
 export interface SignalRackSnapshot {
   readonly inputTerminal: RackNodeState;
   readonly modules: readonly RackNodeState[];
-  readonly outputTerminal: RackNodeState;
   readonly nodes: readonly RackNodeState[];
   readonly cables: readonly RackCableState[];
   readonly globalBypass: boolean;
 }
 
 /**
- * Pure immutable model describing the ordered vertical DSP signal rack:
- * IN -> Auto-Leveler -> Epicenter Bass -> EQ + Shelves -> PFM + Limiter -> OUT.
- * Computes active/bypassed states, normalized cable energy (0..1), and concise readouts.
+ * Pure immutable model describing the streamlined 3-stage vertical DSP signal rack:
+ * IN -> Auto-Leveler -> Epicenter Bass -> EQ + Shelves (feeding Master Output & Master Limiter).
+ * Computes active/bypassed states, normalized cable energy (0..1), and concise non-duplicate readouts.
  */
 export class SignalRackModel {
   static readonly MODULE_ORDER: readonly RackModuleId[] = [
     'leveler',
     'epicenter',
     'eq',
-    'output',
   ];
 
   static normalizeDbfsToEnergy(dbfs: number): number {
@@ -83,19 +78,12 @@ export class SignalRackModel {
   }
 
   static buildSnapshot(input: SignalRackSnapshotInput): SignalRackSnapshot {
-    const {
-      profile,
-      engineStatus,
-      masterVolume,
-      outputDeviceName,
-      outputPeakDbfs,
-      eqPeakBoostDb,
-      clipLatched = false,
-    } = input;
+    const { profile, engineStatus, outputPeakDbfs, eqPeakBoostDb } = input;
 
     const globalBypass = profile.bypass;
     const rawInRms = engineStatus?.inputRmsDbfs ?? -60;
-    const effectiveInRms = rawInRms > -59.5 ? rawInRms : outputPeakDbfs > -55 ? outputPeakDbfs - 4 : -60;
+    const effectiveInRms =
+      rawInRms > -59.5 ? rawInRms : outputPeakDbfs > -55 ? outputPeakDbfs - 4 : -60;
     const inEnergy = SignalRackModel.normalizeDbfsToEnergy(effectiveInRms);
     const outEnergy = SignalRackModel.normalizeDbfsToEnergy(outputPeakDbfs);
     const hasSignal = inEnergy > 0.04 || outEnergy > 0.04;
@@ -105,39 +93,38 @@ export class SignalRackModel {
       effectiveInRms,
       hasSignal,
     );
-    const levelerNode = SignalRackModel.buildLevelerNode(profile, engineStatus, globalBypass, hasSignal);
-    const epicenterNode = SignalRackModel.buildEpicenterNode(profile, engineStatus, globalBypass, hasSignal);
-    const eqNode = SignalRackModel.buildEqNode(profile, eqPeakBoostDb, globalBypass, hasSignal);
-    const outputNode = SignalRackModel.buildOutputNode(
+    const levelerNode = SignalRackModel.buildLevelerNode(
       profile,
       engineStatus,
       globalBypass,
-      clipLatched,
       hasSignal,
     );
-    const outputTerminal = SignalRackModel.buildOutputTerminal(
-      outputDeviceName,
-      outputPeakDbfs,
-      masterVolume,
-      outEnergy > 0.04,
+    const epicenterNode = SignalRackModel.buildEpicenterNode(
+      profile,
+      engineStatus,
+      globalBypass,
+      hasSignal,
     );
+    const eqNode = SignalRackModel.buildEqNode(profile, eqPeakBoostDb, globalBypass, hasSignal);
 
-    const modules: readonly RackNodeState[] = [levelerNode, epicenterNode, eqNode, outputNode];
-    const nodes: readonly RackNodeState[] = [inputTerminal, ...modules, outputTerminal];
+    const modules: readonly RackNodeState[] = [levelerNode, epicenterNode, eqNode];
+    const nodes: readonly RackNodeState[] = [inputTerminal, ...modules];
 
     const stageEnergies: readonly number[] = [
       inEnergy,
       levelerNode.bypassed
         ? inEnergy * 0.45
-        : AudioMath.clamp(inEnergy + Math.max(0, (engineStatus?.inputLevelerGainDb ?? 0) / 24), 0, 1),
+        : AudioMath.clamp(
+            inEnergy + Math.max(0, (engineStatus?.inputLevelerGainDb ?? 0) / 24),
+            0,
+            1,
+          ),
       epicenterNode.bypassed
         ? inEnergy * 0.45
         : AudioMath.clamp(inEnergy + (profile.epicenter.intensity / 100) * 0.25, 0, 1),
       eqNode.bypassed
         ? inEnergy * 0.45
         : AudioMath.clamp(Math.max(inEnergy, outEnergy) + Math.min(0.2, eqPeakBoostDb / 36), 0, 1),
-      outputNode.bypassed ? outEnergy * 0.45 : outEnergy,
-      outEnergy,
     ];
 
     const cables: RackCableState[] = [];
@@ -148,14 +135,7 @@ export class SignalRackModel {
       const energy = cableBypassed
         ? AudioMath.round(Math.min(0.25, stageEnergies[i] * 0.35), 3)
         : AudioMath.round(Math.max(stageEnergies[i], stageEnergies[i + 1] * 0.85), 3);
-      const accent: RackAccent =
-        to.id === 'out'
-          ? from.bypassed
-            ? 'neutral'
-            : from.accent
-          : to.bypassed
-            ? 'neutral'
-            : to.accent;
+      const accent: RackAccent = to.bypassed ? 'neutral' : to.accent;
 
       cables.push({
         id: `${from.id}->${to.id}`,
@@ -172,7 +152,6 @@ export class SignalRackModel {
     return {
       inputTerminal,
       modules,
-      outputTerminal,
       nodes,
       cables,
       globalBypass,
@@ -189,7 +168,7 @@ export class SignalRackModel {
     return {
       id: 'in',
       label: 'IN',
-      subtitle: `${captureName} · Live Audio`,
+      subtitle: captureName,
       accent: 'neutral',
       enabled: true,
       bypassed: false,
@@ -220,7 +199,9 @@ export class SignalRackModel {
       bypassed,
       toggleable: true,
       readout: bypassed ? 'Bypass' : AudioMath.formatDb(gainDb),
-      secondaryReadout: bypassed ? speedLabel : `${speedLabel} · Max +${profile.inputLeveler.maxBoostDb.toFixed(0)} dB`,
+      secondaryReadout: bypassed
+        ? speedLabel
+        : `${speedLabel} · Max +${profile.inputLeveler.maxBoostDb.toFixed(0)} dB`,
       hasActivity: !bypassed && hasSignal,
     };
   }
@@ -234,12 +215,12 @@ export class SignalRackModel {
     const ep = profile.epicenter;
     const bypassed = globalBypass || !ep.enabled;
     const grAbs = Math.abs(engineStatus?.epicenterGrDb ?? 0);
-    const grStr = `Sub GR -${grAbs < 0.05 ? '0.0' : grAbs.toFixed(1)} dB`;
+    const grStr = `PFM ${Math.round(ep.pfmSubsonicHz)} Hz · GR -${grAbs < 0.05 ? '0.0' : grAbs.toFixed(1)}`;
 
     return {
       id: 'epicenter',
       label: 'Epicenter Bass',
-      subtitle: 'Sub-Harmonic Restorer',
+      subtitle: 'Sub-Harmonic + PFM 24 dB/oct',
       accent: 'orange',
       enabled: ep.enabled,
       bypassed,
@@ -291,58 +272,9 @@ export class SignalRackModel {
       bypassed,
       toggleable: true,
       readout: bypassed ? 'Bypass' : peakStr,
-      secondaryReadout: shelfParts.length > 0 ? shelfParts.join(' · ') : `${primaryBands.length} bands`,
+      secondaryReadout:
+        shelfParts.length > 0 ? shelfParts.join(' · ') : `${primaryBands.length} bands`,
       hasActivity: !bypassed && hasSignal,
-    };
-  }
-
-  private static buildOutputNode(
-    profile: EqProfileModel,
-    engineStatus: EngineStatusDto | null,
-    globalBypass: boolean,
-    clipLatched: boolean,
-    hasSignal: boolean,
-  ): RackNodeState {
-    const limiterOn = profile.limiterEnabled;
-    const bypassed = globalBypass || !limiterOn;
-    const grAbs = Math.abs(engineStatus?.limiterGainReductionDb ?? 0);
-    const pfmHz = Math.round(profile.epicenter.pfmSubsonicHz);
-    const grText = `GR -${grAbs < 0.05 ? '0.0' : grAbs.toFixed(1)} dB`;
-
-    return {
-      id: 'output',
-      label: 'PFM + Limiter',
-      subtitle: `Out ${AudioMath.formatDb(profile.preampDb)}`,
-      accent: 'sage',
-      enabled: limiterOn,
-      bypassed,
-      toggleable: true,
-      readout: bypassed ? 'Limiter OFF' : `PFM ${pfmHz} Hz · ${grText}`,
-      secondaryReadout: clipLatched ? 'CLIP Guard Tripped' : limiterOn ? 'Clip Guard Safe' : 'Unprotected',
-      alertBadge: clipLatched ? 'CLIP' : undefined,
-      hasActivity: !bypassed && hasSignal,
-    };
-  }
-
-  private static buildOutputTerminal(
-    outputDeviceName: string,
-    outputPeakDbfs: number,
-    masterVolume: MasterVolumeDto,
-    hasActivity: boolean,
-  ): RackNodeState {
-    const volPct = Math.round(AudioMath.clamp(masterVolume.level, 0, 1) * 100);
-    const peakText = OutputMeterMath.formatDbfs(outputPeakDbfs);
-    return {
-      id: 'out',
-      label: 'OUT',
-      subtitle: outputDeviceName || 'System Output',
-      accent: 'neutral',
-      enabled: !masterVolume.muted,
-      bypassed: masterVolume.muted,
-      toggleable: false,
-      readout: peakText,
-      secondaryReadout: masterVolume.muted ? 'MUTED' : `Vol ${volPct}%`,
-      hasActivity: hasActivity && !masterVolume.muted,
     };
   }
 }

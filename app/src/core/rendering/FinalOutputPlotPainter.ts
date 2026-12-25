@@ -4,7 +4,7 @@ import { StageImpactCalculator } from '../dsp/StageImpactCalculator';
 import { AudioMath } from '../models/AudioMath';
 import type { EpicenterDto, EqBandDto } from '../models/AudioTypes';
 import { isAuxPassFilterBand } from '../models/EqModeTemplates';
-import type { RackModuleId } from '../models/SignalRackModel';
+import type { SignalStageId } from '../models/SignalRackModel';
 import { EpicenterOverlayPainter } from './EpicenterOverlayPainter';
 import { PlotCoordinateMapper, type PlotViewport } from './PlotCoordinateMapper';
 import { ShelfOverlayPainter } from './ShelfOverlayPainter';
@@ -16,7 +16,7 @@ export interface FinalOutputPlotParams {
   readonly epicenter?: EpicenterDto;
   readonly bypass: boolean;
   readonly spectrumBins?: Float32Array | readonly number[];
-  readonly highlightedStage?: RackModuleId | null;
+  readonly highlightedStage?: SignalStageId | null;
   readonly inputLevelerEnabled?: boolean;
   readonly inputLevelerGainDb?: number;
   readonly limiterEnabled?: boolean;

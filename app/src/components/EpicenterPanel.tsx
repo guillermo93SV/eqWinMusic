@@ -110,10 +110,6 @@ export function EpicenterPanel({
         )}
 
         <div className="control-actions">
-          <span className={`value-pill mono ${epicenter.enabled ? 'value-pill--epicenter' : ''}`}>
-            {Math.round(epicenter.sweepHz)} Hz · {epicenter.intensity}%
-          </span>
-
           <button
             type="button"
             role="switch"

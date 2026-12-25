@@ -5,14 +5,11 @@ import {
   ChevronDown,
   ChevronRight,
   Power,
-  ShieldCheck,
   SlidersHorizontal,
-  Speaker,
   Waves,
 } from 'lucide-react';
 import type {
   RackModuleId,
-  RackNodeState,
   SignalRackSnapshot,
 } from '../core/models/SignalRackModel';
 import { RackBypassRailCable, RackCableConnector } from './RackCableConnector';
@@ -38,15 +35,13 @@ function renderModuleIcon(moduleId: RackModuleId) {
       return <Waves size={14} aria-hidden="true" />;
     case 'eq':
       return <SlidersHorizontal size={14} aria-hidden="true" />;
-    case 'output':
-      return <ShieldCheck size={14} aria-hidden="true" />;
   }
 }
 
 /**
- * Obsidian Studio Vertical Signal Rack (FL Studio Patcher / 19-inch hardware rail aesthetic)
- * showing exact real-time DSP cascade order with animated SVG patch cables, curved side
- * bypass routing, quick power LEDs, and narrow-mode inline accordion expansion.
+ * Streamlined 3-Stage Studio Vertical Signal Rack ("Warm Studio Graphite & Brass"):
+ * Compact single-line IN jack strip feeding Auto-Leveler -> Epicenter Bass -> EQ + Shelves
+ * with animated SVG patch cables, curved side bypass arcs, and collapsible accordion mode.
  */
 export function VerticalSignalRack({
   snapshot,
@@ -60,41 +55,7 @@ export function VerticalSignalRack({
   onToggleModule,
   renderInlineEditor,
 }: VerticalSignalRackProps) {
-  const { inputTerminal, modules, outputTerminal, cables } = snapshot;
-
-  const renderTerminal = (terminal: RackNodeState, isInput: boolean) => (
-    <div
-      className={`rack-terminal ${terminal.hasActivity ? 'rack-terminal--live' : ''} ${
-        terminal.bypassed ? 'rack-terminal--muted' : ''
-      }`}
-    >
-      <span className="rack-screw rack-screw--tl" aria-hidden="true" />
-      <span className="rack-screw rack-screw--tr" aria-hidden="true" />
-
-      <div className="rack-terminal-left">
-        <span
-          className={`rack-activity-led ${terminal.hasActivity ? 'rack-activity-led--on' : ''}`}
-          aria-hidden="true"
-        />
-        <span className="rack-terminal-icon" aria-hidden="true">
-          {isInput ? <ArrowDownToLine size={13} /> : <Speaker size={13} />}
-        </span>
-        <div className="rack-terminal-copy">
-          <div className="rack-terminal-title">
-            <span className="rack-terminal-tag mono">{terminal.label}</span>
-            <span className="rack-terminal-sub">{terminal.subtitle}</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="rack-terminal-right mono">
-        <span className="rack-readout-pill">{terminal.readout}</span>
-        {terminal.secondaryReadout && (
-          <span className="rack-terminal-meta">{terminal.secondaryReadout}</span>
-        )}
-      </div>
-    </div>
-  );
+  const { inputTerminal, modules, cables } = snapshot;
 
   return (
     <aside
@@ -115,19 +76,39 @@ export function VerticalSignalRack({
             </button>
           )}
           <span className="signal-rack-chain-tag mono">
-            {snapshot.globalBypass ? 'MASTER BYPASS' : '4-STAGE DSP'}
+            {snapshot.globalBypass ? 'MASTER BYPASS' : '3-STAGE RACK'}
           </span>
         </div>
       </div>
 
       <div className="signal-rack-rails scroll-area">
-        {/* IN Terminal */}
-        {renderTerminal(inputTerminal, true)}
+        {/* Compact single-line IN Jack Strip */}
+        <div
+          className={`rack-terminal rack-terminal--compact ${
+            inputTerminal.hasActivity ? 'rack-terminal--live' : ''
+          }`}
+        >
+          <div className="rack-terminal-left">
+            <span
+              className={`rack-activity-led ${
+                inputTerminal.hasActivity ? 'rack-activity-led--on' : ''
+              }`}
+              aria-hidden="true"
+            />
+            <span className="rack-terminal-icon" aria-hidden="true">
+              <ArrowDownToLine size={12} />
+            </span>
+            <span className="rack-terminal-tag mono">{inputTerminal.label}</span>
+            <span className="rack-terminal-sub">{inputTerminal.subtitle}</span>
+          </div>
+
+          <span className="rack-readout-pill mono">{inputTerminal.readout}</span>
+        </div>
 
         {/* Cable: IN -> Auto-Leveler */}
         {cables[0] && <RackCableConnector cable={cables[0]} />}
 
-        {/* Ordered DSP Rack Modules */}
+        {/* Ordered Actionable DSP Rack Modules */}
         {modules.map((mod, idx) => {
           const moduleId = mod.id as RackModuleId;
           const isExpanded = accordionMode ? expandedModuleId === moduleId : false;
@@ -245,7 +226,11 @@ export function VerticalSignalRack({
 
                 {/* Narrow-mode collapsible inline accordion slot inside the rack */}
                 {accordionMode && isExpanded && renderInlineEditor && (
-                  <div className="rack-inline-accordion" role="region" aria-label={`${mod.label} controls`}>
+                  <div
+                    className="rack-inline-accordion"
+                    role="region"
+                    aria-label={`${mod.label} controls`}
+                  >
                     {renderInlineEditor(moduleId)}
                   </div>
                 )}
@@ -255,9 +240,6 @@ export function VerticalSignalRack({
             </Fragment>
           );
         })}
-
-        {/* OUT Terminal */}
-        {renderTerminal(outputTerminal, false)}
       </div>
     </aside>
   );

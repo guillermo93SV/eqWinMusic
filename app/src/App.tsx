@@ -23,7 +23,11 @@ import type {
 } from './core/models/AudioTypes';
 import { isAuxPassFilterBand } from './core/models/EqModeTemplates';
 import { EqProfileModel } from './core/models/EqProfileModel';
-import { SignalRackModel, type RackModuleId } from './core/models/SignalRackModel';
+import {
+  SignalRackModel,
+  type RackModuleId,
+  type SignalStageId,
+} from './core/models/SignalRackModel';
 import { EngineRoutingHelper } from './core/services/EngineRoutingHelper';
 import { LiveSpectrumController } from './core/services/LiveSpectrumController';
 import { PresetService } from './core/services/PresetService';
@@ -61,6 +65,7 @@ export function App() {
   const [selectedModuleId, setSelectedModuleId] = useState<RackModuleId>('eq');
   const [expandedNarrowModuleId, setExpandedNarrowModuleId] = useState<RackModuleId | null>(null);
   const [hoveredModuleId, setHoveredModuleId] = useState<RackModuleId | null>(null);
+  const [hoveredStageId, setHoveredStageId] = useState<SignalStageId | null>(null);
   const [linkedPresetIdForDevice, setLinkedPresetIdForDevice] = useState<string | null>(null);
   const [clipLatched, setClipLatched] = useState(false);
   const [infoDialogOpen, setInfoDialogOpen] = useState(false);
@@ -340,10 +345,6 @@ export function App() {
       commitProfile(profile.withEpicenter({ enabled: !profile.epicenter.enabled }));
       return;
     }
-    if (moduleId === 'output') {
-      commitProfile(profile.withLimiterEnabled(!profile.limiterEnabled));
-      return;
-    }
 
     const anyEnabled = profile.bands.some((b) => b.enabled);
     if (anyEnabled) {
@@ -434,21 +435,10 @@ export function App() {
       SignalRackModel.buildSnapshot({
         profile,
         engineStatus,
-        masterVolume,
-        outputDeviceName,
         outputPeakDbfs,
         eqPeakBoostDb,
-        clipLatched,
       }),
-    [
-      profile,
-      engineStatus,
-      masterVolume,
-      outputDeviceName,
-      outputPeakDbfs,
-      eqPeakBoostDb,
-      clipLatched,
-    ],
+    [profile, engineStatus, outputPeakDbfs, eqPeakBoostDb],
   );
 
   const handleToggleNarrowModule = useCallback((moduleId: RackModuleId) => {
@@ -456,9 +446,10 @@ export function App() {
     setExpandedNarrowModuleId((prev) => (prev === moduleId ? null : moduleId));
   }, []);
 
-  const highlightedStage: RackModuleId | null = isNarrowLayout
-    ? (hoveredModuleId ?? expandedNarrowModuleId)
-    : (hoveredModuleId ?? selectedModuleId);
+  const highlightedStage: SignalStageId | null =
+    hoveredStageId ??
+    hoveredModuleId ??
+    (isNarrowLayout ? expandedNarrowModuleId : selectedModuleId);
 
   const presetStrip = (
     <PresetBar
@@ -478,22 +469,28 @@ export function App() {
       spectrumController={spectrumController}
       bands={bandDtos}
       preampDb={profile.preampDb}
+      suggestedPreampDb={suggestedPreampDb}
       eqPeakBoostDb={eqPeakBoostDb}
       epicenter={profile.epicenter}
       inputLevelerEnabled={profile.inputLeveler.enabled}
       inputLevelerGainDb={engineStatus?.inputLevelerGainDb ?? 0}
       limiterEnabled={profile.limiterEnabled}
       limiterGainReductionDb={engineStatus?.limiterGainReductionDb ?? 0}
+      engineActive={isEngineActive}
       bypass={profile.bypass}
       highlightedStage={highlightedStage}
       masterVolume={masterVolume}
       balance={profile.balance}
       clipLatched={clipLatched}
+      onHoverStage={setHoveredStageId}
       onTripClip={() => setClipLatched(true)}
       onResetClip={() => setClipLatched(false)}
       onChangeMasterVolume={handleMasterVolumeChange}
       onToggleMasterMute={handleMasterMuteToggle}
       onChangeBalance={(bal) => commitProfile(profile.withBalance(bal))}
+      onChangePreampDb={(db) => commitProfile(profile.withPreampDb(db))}
+      onToggleLimiter={() => commitProfile(profile.withLimiterEnabled(!profile.limiterEnabled))}
+      onApplyAutoPreamp={() => commitProfile(profile.withPreampDb(suggestedPreampDb))}
     />
   );
 
@@ -509,14 +506,7 @@ export function App() {
       inputRmsDbfs={engineStatus?.inputRmsDbfs ?? -60}
       inputLevelerGainDb={engineStatus?.inputLevelerGainDb ?? 0}
       epicenterGrDb={engineStatus?.epicenterGrDb ?? 0}
-      preampDb={profile.preampDb}
-      suggestedPreampDb={suggestedPreampDb}
-      limiterEnabled={profile.limiterEnabled}
-      limiterGainReductionDb={engineStatus?.limiterGainReductionDb ?? 0}
-      engineActive={isEngineActive}
-      balance={profile.balance}
       bypass={profile.bypass}
-      clipLatched={clipLatched}
       spectrumController={spectrumController}
       inline={inline}
       onSelectEqMode={handleSelectEqMode}
@@ -527,11 +517,6 @@ export function App() {
       onResetEq={() => commitProfile(profile.resetBands())}
       onChangeEpicenter={(patch) => commitProfile(profile.withEpicenter(patch))}
       onChangeInputLeveler={(patch) => commitProfile(profile.withInputLeveler(patch))}
-      onChangePreampDb={(db) => commitProfile(profile.withPreampDb(db))}
-      onToggleLimiter={() => commitProfile(profile.withLimiterEnabled(!profile.limiterEnabled))}
-      onApplyAutoPreamp={() => commitProfile(profile.withPreampDb(suggestedPreampDb))}
-      onChangeBalance={(bal) => commitProfile(profile.withBalance(bal))}
-      onResetClip={() => setClipLatched(false)}
     />
   );
 
@@ -610,14 +595,12 @@ export function App() {
       <footer className="footer-bar mono">
         <span>
           {engineStatus?.active && engineStatus.idleStandby
-            ? 'DSP Ready · Bluetooth Battery Sleep'
+            ? 'Bluetooth Battery Standby'
             : engineStatus?.active && engineStatus.mode === 'passthrough'
-              ? 'WASAPI Pass-Through · Live DSP'
-              : apoStatus?.activeOnDefaultDevice && apoStatus.telemetryActive
-                ? 'GFX APO · Real-Time Engine'
-                : isTauri
-                  ? 'WASAPI Loopback Telemetry'
-                  : 'Preview Mode (Mock Gateway)'}
+              ? EngineRoutingHelper.formatRouteLabel(engineStatus)
+              : isTauri
+                ? outputDeviceName
+                : 'Preview Mode'}
         </span>
 
         <div className="footer-right">

@@ -962,6 +962,69 @@
   color: var(--text-muted);
 }
 
+.rack-terminal--compact {
+  padding: 5px 10px;
+  min-height: 28px;
+  border-radius: 7px;
+  background: var(--bg-input);
+}
+
+.rack-terminal--compact .rack-terminal-left {
+  gap: 6px;
+}
+
+.rack-terminal--compact .rack-terminal-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+/* Integrated Master Limiter & Output Gain Strip inside Master Output */
+.master-limiter-strip {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  align-items: center;
+  gap: 10px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.master-limiter-cell {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.master-gr-track {
+  min-width: 44px;
+}
+
+.master-gain-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border-left: 1px solid var(--border-subtle);
+  padding-left: 10px;
+}
+
+.master-gain-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.master-gain-cell .eq-range {
+  flex: 1;
+  min-width: 54px;
+}
+
+.stage-legend-item {
+  cursor: default;
+}
+
 .inline-pill {
   min-width: 44px;
   text-align: center;
@@ -1502,7 +1565,7 @@
 
 @container studio (max-width: 839px) {
   .eq-canvas--unified {
-    height: 112px;
+    height: 106px;
   }
 
   .master-utility-strip {
@@ -1517,6 +1580,16 @@
     padding-top: 6px;
     grid-template-columns: 1.15fr 1fr;
     gap: 8px;
+  }
+
+  .master-limiter-strip {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .master-gain-cell {
+    border-left: 0;
+    padding-left: 0;
   }
 
   .output-dual-grid,

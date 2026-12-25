@@ -1,68 +1,84 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Activity, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
+import {
+  Activity,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { OutputMeterMath } from '../core/dsp/OutputMeterMath';
 import { AudioMath } from '../core/models/AudioMath';
 import type { EpicenterDto, EqBandDto, MasterVolumeDto } from '../core/models/AudioTypes';
-import type { RackModuleId } from '../core/models/SignalRackModel';
+import type { SignalStageId } from '../core/models/SignalRackModel';
 import { FinalOutputPlotPainter } from '../core/rendering/FinalOutputPlotPainter';
-import type {
-  LiveSpectrumController,
-  SpectrumBadgeLabel,
-} from '../core/services/LiveSpectrumController';
+import type { LiveSpectrumController } from '../core/services/LiveSpectrumController';
 
 export interface MasterOutputVisualizerProps {
   readonly spectrumController: LiveSpectrumController;
   readonly bands: readonly EqBandDto[];
   readonly preampDb: number;
+  readonly suggestedPreampDb: number;
   readonly eqPeakBoostDb: number;
   readonly epicenter: EpicenterDto;
   readonly inputLevelerEnabled: boolean;
   readonly inputLevelerGainDb: number;
   readonly limiterEnabled: boolean;
   readonly limiterGainReductionDb: number;
+  readonly engineActive: boolean;
   readonly bypass: boolean;
-  readonly highlightedStage: RackModuleId | null;
+  readonly highlightedStage: SignalStageId | null;
   readonly masterVolume: MasterVolumeDto;
   readonly balance: number;
   readonly clipLatched: boolean;
+  readonly onHoverStage: (stage: SignalStageId | null) => void;
   readonly onTripClip: () => void;
   readonly onResetClip: () => void;
   readonly onChangeMasterVolume: (level: number) => void;
   readonly onToggleMasterMute: (muted: boolean) => void;
   readonly onChangeBalance: (balance: number) => void;
+  readonly onChangePreampDb: (preampDb: number) => void;
+  readonly onToggleLimiter: () => void;
+  readonly onApplyAutoPreamp: () => void;
 }
 
+const PREAMP_MIN = -18;
+const PREAMP_MAX = 12;
+
 /**
- * Unified 60 fps Master Output Visualizer ("Warm Studio Graphite & Brass"):
- * Always-on calibrated per-effect shadows with focus-dimming, clean inline stage
- * legend strip in the header, Stereo L/R dBFS Peak Meters, CLIP latch, and
- * compact inline Windows Master Volume + Stereo Balance controls.
+ * Unified 60 fps Master Output Stage ("Warm Studio Graphite & Brass"):
+ * Consolidates all output-stage telemetry and controls in one non-duplicated card:
+ * FFT + per-effect shadowed frequency curve, Stereo L/R dBFS Peak Meters + CLIP guard,
+ * Windows Master Volume + Stereo Balance, and Master Limiter + Output Headroom Gain.
  */
 export function MasterOutputVisualizer({
   spectrumController,
   bands,
   preampDb,
+  suggestedPreampDb,
   eqPeakBoostDb,
   epicenter,
   inputLevelerEnabled,
   inputLevelerGainDb,
   limiterEnabled,
   limiterGainReductionDb,
+  engineActive,
   bypass,
   highlightedStage,
   masterVolume,
   balance,
   clipLatched,
+  onHoverStage,
   onTripClip,
   onResetClip,
   onChangeMasterVolume,
   onToggleMasterMute,
   onChangeBalance,
+  onChangePreampDb,
+  onToggleLimiter,
+  onApplyAutoPreamp,
 }: MasterOutputVisualizerProps) {
-  const [badgeLabel, setBadgeLabel] = useState<SpectrumBadgeLabel>(
-    () => spectrumController.getSnapshot().badgeLabel,
-  );
-
+  const [, setReadyTick] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const leftFillRef = useRef<HTMLDivElement | null>(null);
   const rightFillRef = useRef<HTMLDivElement | null>(null);
@@ -98,6 +114,7 @@ export function MasterOutputVisualizer({
   };
 
   useEffect(() => {
+    setReadyTick((t) => t + 1);
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -106,13 +123,12 @@ export function MasterOutputVisualizer({
     const painter = new FinalOutputPlotPainter();
     let frameId = 0;
     let lastTextSync = 0;
-    let lastBadge: SpectrumBadgeLabel | null = null;
 
     const animate = (now: number) => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const rect = canvas.getBoundingClientRect();
       const width = Math.max(260, Math.round(rect.width));
-      const height = Math.max(128, Math.round(rect.height));
+      const height = Math.max(104, Math.round(rect.height));
 
       if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
         canvas.width = Math.round(width * dpr);
@@ -170,10 +186,6 @@ export function MasterOutputVisualizer({
         if (peakReadoutRef.current) {
           peakReadoutRef.current.textContent = OutputMeterMath.formatDbfs(maxDb);
         }
-        if (snap.badgeLabel !== lastBadge) {
-          lastBadge = snap.badgeLabel;
-          setBadgeLabel(snap.badgeLabel);
-        }
       }
 
       frameId = requestAnimationFrame(animate);
@@ -185,18 +197,24 @@ export function MasterOutputVisualizer({
 
   const masterPct = Math.round(AudioMath.clamp(masterVolume.level, 0, 1) * 100);
   const balanceProgress = `${((balance + 1) / 2) * 100}%`;
-  const grAbs = Math.abs(limiterGainReductionDb);
   const eqAnyEnabled = bands.some((b) => b.enabled);
 
-  const sourceBadgeClass =
-    badgeLabel === 'APO' || badgeLabel === 'DSP'
-      ? 'source-badge source-badge--apo'
-      : badgeLabel === 'WASAPI'
-        ? 'source-badge source-badge--wasapi'
-        : 'source-badge source-badge--demo';
+  const clampedPreamp = AudioMath.clamp(preampDb, PREAMP_MIN, PREAMP_MAX);
+  const isPreampBoosting = clampedPreamp > 0.1;
+  const preampProgress = `${((clampedPreamp - PREAMP_MIN) / (PREAMP_MAX - PREAMP_MIN)) * 100}%`;
+  const showAutoHeadroom =
+    suggestedPreampDb < -0.2 && Math.abs(preampDb - suggestedPreampDb) > 0.3;
+
+  const grAbs = Math.abs(limiterGainReductionDb);
+  const grPercent =
+    engineActive && limiterEnabled
+      ? OutputMeterMath.gainReductionToPercent(limiterGainReductionDb)
+      : 0;
+  const isLimitingActive = engineActive && limiterEnabled && grAbs >= 0.1;
+  const formattedGr = `GR -${grAbs < 0.05 ? '0.0' : grAbs.toFixed(1)} dB`;
 
   const legendItems: readonly {
-    id: RackModuleId;
+    id: SignalStageId;
     accent: 'steel' | 'orange' | 'brass' | 'sage';
     active: boolean;
     text: string;
@@ -236,21 +254,15 @@ export function MasterOutputVisualizer({
   return (
     <section
       className="hw-card master-visualizer bypass-dim"
-      aria-label="Master Output Visualizer, Stereo Meters, and Volume"
+      aria-label="Master Output Visualizer, Stereo Meters, Volume, and Master Limiter"
     >
       <div className="master-viz-header">
-        <div className="master-viz-title-group">
-          <span className="master-viz-title">
-            <Activity size={13} aria-hidden="true" />
-            <span>Master Output</span>
-          </span>
-          <span className={`${sourceBadgeClass} mono`}>
-            <span className="source-dot" aria-hidden="true" />
-            {badgeLabel}
-          </span>
-        </div>
+        <span className="master-viz-title">
+          <Activity size={13} aria-hidden="true" />
+          <span>Master Output</span>
+        </span>
 
-        {/* Clean inline stage legend strip replacing floating canvas boxes */}
+        {/* Clean inline interactive stage legend strip */}
         <div className="stage-legend-strip mono" aria-label="Active signal stages">
           {legendItems.map((item) => {
             const isFocused = highlightedStage === item.id;
@@ -260,6 +272,8 @@ export function MasterOutputVisualizer({
                 className={`stage-legend-item ${
                   isFocused ? 'stage-legend-item--focused' : ''
                 } ${!item.active ? 'stage-legend-item--off' : ''}`}
+                onMouseEnter={() => onHoverStage(item.id)}
+                onMouseLeave={() => onHoverStage(null)}
               >
                 <span
                   className={`stage-legend-dot stage-legend-dot--${item.accent}`}
@@ -281,7 +295,7 @@ export function MasterOutputVisualizer({
         />
       </div>
 
-      {/* Integrated Stereo Peak Meter + Inline Master Volume & Balance Strip */}
+      {/* Row 1: Stereo Peak Meter + Inline Master Volume & Balance */}
       <div className="master-utility-strip">
         <div className="master-meter-cluster" aria-label="Stereo Output Peak Meter">
           <div className="master-meter-lanes">
@@ -370,6 +384,83 @@ export function MasterOutputVisualizer({
             </span>
             <span className="value-pill mono inline-pill">{AudioMath.formatBalance(balance)}</span>
           </div>
+        </div>
+      </div>
+
+      {/* Row 2: Integrated Master Limiter & Output Headroom Gain */}
+      <div
+        className="master-limiter-strip"
+        role="region"
+        aria-label="Master Limiter and Output Gain"
+        onMouseEnter={() => onHoverStage('output')}
+        onMouseLeave={() => onHoverStage(null)}
+      >
+        <div className="master-limiter-cell">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={limiterEnabled}
+            aria-label="Toggle master anti-clipping limiter"
+            className={`mini-badge-btn ${
+              limiterEnabled
+                ? isLimitingActive
+                  ? 'mini-badge-btn--amber'
+                  : 'mini-badge-btn--sage'
+                : ''
+            }`}
+            onClick={onToggleLimiter}
+          >
+            <ShieldCheck size={11} aria-hidden="true" />
+            <span>Master Limiter {limiterEnabled ? 'ON' : 'OFF'}</span>
+          </button>
+
+          <div
+            className="gr-meter-track master-gr-track"
+            role="meter"
+            aria-label="Master limiter gain reduction"
+            aria-valuemin={-12}
+            aria-valuemax={0}
+            aria-valuenow={-grAbs}
+          >
+            <div className="gr-meter-fill" style={{ width: `${grPercent}%` }} />
+          </div>
+
+          <span className={`gr-badge mono ${isLimitingActive ? 'gr-badge--active' : ''}`}>
+            {formattedGr}
+          </span>
+        </div>
+
+        <div className="master-gain-cell">
+          <span className="master-gain-label">Out Gain</span>
+          <input
+            type="range"
+            min={PREAMP_MIN}
+            max={PREAMP_MAX}
+            step={0.5}
+            value={clampedPreamp}
+            aria-label="Output gain headroom in dB"
+            aria-valuetext={AudioMath.formatDb(clampedPreamp)}
+            className={`eq-range ${isPreampBoosting ? 'eq-range--boost' : ''}`}
+            style={{ '--slider-progress': preampProgress } as CSSProperties}
+            onChange={(e) => onChangePreampDb(Number(e.target.value))}
+            onDoubleClick={() => onChangePreampDb(0)}
+          />
+          {showAutoHeadroom && (
+            <button
+              type="button"
+              className="mini-badge-btn mini-badge-btn--auto"
+              aria-label={`Apply suggested auto headroom ${AudioMath.formatDb(suggestedPreampDb)}`}
+              onClick={onApplyAutoPreamp}
+            >
+              <Sparkles size={10} aria-hidden="true" />
+              <span>Auto {AudioMath.formatDb(suggestedPreampDb)}</span>
+            </button>
+          )}
+          <span
+            className={`value-pill mono inline-pill ${isPreampBoosting ? 'value-pill--boost' : ''}`}
+          >
+            {AudioMath.formatDb(clampedPreamp)}
+          </span>
         </div>
       </div>
     </section>

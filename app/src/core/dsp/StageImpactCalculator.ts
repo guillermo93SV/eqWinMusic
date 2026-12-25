@@ -1,5 +1,5 @@
 import { AudioMath } from '../models/AudioMath';
-import type { RackAccent, RackModuleId } from '../models/SignalRackModel';
+import type { RackAccent, SignalStageId } from '../models/SignalRackModel';
 import {
   FinalOutputResponseCalculator,
   type FinalOutputCurveParams,
@@ -7,7 +7,7 @@ import {
 import { FrequencyResponseCalculator } from './FrequencyResponseCalculator';
 
 export interface StageImpactParams extends FinalOutputCurveParams {
-  readonly highlightedStage?: RackModuleId | null;
+  readonly highlightedStage?: SignalStageId | null;
   readonly inputLevelerEnabled?: boolean;
   readonly inputLevelerGainDb?: number;
   readonly limiterEnabled?: boolean;
@@ -23,7 +23,7 @@ export interface StageImpactResult {
   readonly overdriveDb: number;
 }
 
-const STAGE_ACCENTS: Record<RackModuleId, RackAccent> = {
+const STAGE_ACCENTS: Record<SignalStageId, RackAccent> = {
   leveler: 'steel',
   epicenter: 'orange',
   eq: 'brass',
