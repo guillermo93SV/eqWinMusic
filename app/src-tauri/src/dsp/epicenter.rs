@@ -45,6 +45,9 @@ pub struct SubBassLeveler {
     pred_env: f64,
     leveler_attack_coeff: f64,
     leveler_release_coeff: f64,
+    gr_smoothed: f64,
+    gr_attack_coeff: f64,
+    gr_release_coeff: f64,
     current_gr_db: f32,
 }
 
@@ -70,6 +73,9 @@ impl SubBassLeveler {
             pred_env: 0.0,
             leveler_attack_coeff: 0.01,
             leveler_release_coeff: 0.001,
+            gr_smoothed: 1.0,
+            gr_attack_coeff: 0.01,
+            gr_release_coeff: 0.001,
             current_gr_db: 0.0,
         };
         leveler.prepare(48_000.0);
@@ -89,6 +95,8 @@ impl SubBassLeveler {
         self.dry_release_coeff = (1.0 - (-1.0 / (0.090 * sr)).exp()).clamp(1e-6, 1.0);
         self.leveler_attack_coeff = (1.0 - (-1.0 / (0.002 * sr)).exp()).clamp(1e-5, 1.0);
         self.leveler_release_coeff = (1.0 - (-1.0 / (0.120 * sr)).exp()).clamp(1e-6, 1.0);
+        self.gr_attack_coeff = (1.0 - (-1.0 / (0.0012 * sr)).exp()).clamp(1e-5, 1.0);
+        self.gr_release_coeff = (1.0 - (-1.0 / (0.050 * sr)).exp()).clamp(1e-6, 1.0);
         self.ceiling_smoother.configure(sr, 10.0);
     }
 
@@ -112,6 +120,7 @@ impl SubBassLeveler {
         self.dry_sub_lp2.reset();
         self.dry_sub_env = 0.0;
         self.pred_env = 0.0;
+        self.gr_smoothed = 1.0;
         self.current_gr_db = 0.0;
         self.ceiling_smoother.snap_to(self.ceiling_linear_target);
     }
@@ -169,7 +178,7 @@ impl SubBassLeveler {
             }
         }
 
-        let gr = if self.pred_env > ceiling {
+        let target_gr = if self.pred_env > ceiling {
             let sub_headroom = (ceiling - self.dry_sub_env).max(0.0);
             let sub_portion = (self.pred_env - self.dry_sub_env).max(1e-6);
             (sub_headroom / sub_portion).clamp(0.0, 1.0)
@@ -177,22 +186,26 @@ impl SubBassLeveler {
             1.0
         };
 
-        let leveled = ducked_sub * gr;
-        let sub_ceiling = (ceiling - self.dry_sub_env).max(0.02);
-        let safe_sub = if leveled.abs() > sub_ceiling {
-            sub_ceiling * (leveled / sub_ceiling).tanh()
+        // Smooth gain reduction so rapid bass transients never introduce step-change clicks
+        let gr_coeff = if target_gr < self.gr_smoothed {
+            self.gr_attack_coeff
         } else {
-            leveled
+            self.gr_release_coeff
         };
+        self.gr_smoothed += gr_coeff * (target_gr - self.gr_smoothed);
 
-        let combined_gain = (duck * gr).clamp(0.01, 1.0);
+        let leveled = ducked_sub * self.gr_smoothed;
+        let sub_ceiling = ((ceiling - self.dry_sub_env).max(0.02)) * 0.90;
+        let safe_sub = soft_limit_c1(leveled, sub_ceiling);
+
+        let combined_gain = (duck * self.gr_smoothed).clamp(0.01, 1.0);
         let gr_db = if sub_signal.abs() > 1e-6 {
             (-20.0 * combined_gain.log10()).max(0.0) as f32
         } else {
             0.0
         };
 
-        (safe_sub, gr_db, (duck * gr).clamp(0.0, 1.0))
+        (safe_sub, gr_db, (duck * self.gr_smoothed).clamp(0.0, 1.0))
     }
 
     /// Smoothly updates the block-level gain reduction meter for UI telemetry.
@@ -217,8 +230,23 @@ fn db_to_linear(db: f64) -> f64 {
     10.0_f64.powf(db / 20.0)
 }
 
+/// C1-continuous soft-knee limiter (continuous value AND derivative across the knee boundary)
+/// preventing the abrupt 24% step discontinuity of a piecewise `if |x| > c { c * tanh(x/c) }`.
+#[inline]
+fn soft_limit_c1(x: f64, ceiling: f64) -> f64 {
+    let c = ceiling.max(0.02);
+    let knee = 0.65 * c;
+    let ax = x.abs();
+    if ax <= knee {
+        x
+    } else {
+        let headroom = c - knee;
+        x.signum() * (knee + headroom * ((ax - knee) / headroom).tanh())
+    }
+}
+
 /// Single fast-transient octave-down sub-harmonic synthesizer voice:
-/// `2*f BandPass -> Envelope -> Hysteresis f/2 Flip-Flop -> 4th-order Pure Sine LowPass`.
+/// `2*f BandPass -> Envelope -> Hysteresis f/2 Flip-Flop -> Soft Pre-LP -> 4th-order Pure Sine LowPass`.
 #[derive(Debug, Clone)]
 struct SubHarmonicVoice {
     det_coeffs: BiquadCoefficients,
@@ -229,6 +257,8 @@ struct SubHarmonicVoice {
     envelope: f64,
     zero_cross_armed: bool,
     divider_sign: f64,
+    divider_smooth: f64,
+    divider_lp_coeff: f64,
 }
 
 impl SubHarmonicVoice {
@@ -242,6 +272,8 @@ impl SubHarmonicVoice {
             envelope: 0.0,
             zero_cross_armed: true,
             divider_sign: 1.0,
+            divider_smooth: 0.0,
+            divider_lp_coeff: 0.02,
         }
     }
 
@@ -264,6 +296,11 @@ impl SubHarmonicVoice {
             BUTTERWORTH_Q,
             sr,
         );
+
+        // Gentle 1-pole pre-smoothing rounds off high-frequency square-wave edges without attenuating fundamental sub-bass
+        let pre_smooth_hz = (target_sub_hz * 4.5).clamp(130.0, 320.0);
+        self.divider_lp_coeff =
+            (1.0 - (-2.0 * std::f64::consts::PI * pre_smooth_hz / sr).exp()).clamp(1e-4, 1.0);
     }
 
     fn reset(&mut self) {
@@ -273,6 +310,7 @@ impl SubHarmonicVoice {
         self.envelope = 0.0;
         self.zero_cross_armed = true;
         self.divider_sign = 1.0;
+        self.divider_smooth = 0.0;
     }
 
     #[inline]
@@ -296,9 +334,20 @@ impl SubHarmonicVoice {
             self.divider_sign = -self.divider_sign;
         }
 
-        let gated = (self.envelope - NOISE_GATE_THRESHOLD).max(0.0);
+        // Smooth quadratic soft-knee noise gate eliminates threshold onset clicks
+        let gate_width = 0.0012;
+        let gated = if self.envelope <= NOISE_GATE_THRESHOLD {
+            0.0
+        } else if self.envelope < NOISE_GATE_THRESHOLD + gate_width {
+            let t = (self.envelope - NOISE_GATE_THRESHOLD) / gate_width;
+            0.5 * gate_width * t * t
+        } else {
+            self.envelope - NOISE_GATE_THRESHOLD - 0.5 * gate_width
+        };
+
         let restored_env = (gated * ENVELOPE_MAKEUP_DRIVE).tanh() * ENVELOPE_SOFT_CEILING;
-        let raw_sub = self.divider_sign * restored_env * FRAC_PI_4;
+        self.divider_smooth += self.divider_lp_coeff * (self.divider_sign - self.divider_smooth);
+        let raw_sub = self.divider_smooth * restored_env * FRAC_PI_4;
 
         let lp1 = self.lp1.process_sample(raw_sub, &self.lp_coeffs);
         self.lp2.process_sample(lp1, &self.lp_coeffs)
@@ -1386,6 +1435,78 @@ mod tests {
         assert!(
             net_db < -10.0,
             "Post-EQ 24 dB/oct PFM @ 28 Hz must attenuate 15 Hz rumble by > 10 dB even after +9 dB 32 Hz LowShelf, got {net_db:.2} dB"
+        );
+    }
+
+    #[test]
+    fn epicenter_sub_bass_leveler_is_completely_pop_and_click_free_across_transients() {
+        // 1. Verify C1 soft limiter has ZERO step discontinuity across the knee & ceiling
+        let ceiling = 0.45;
+        let mut prev_y = soft_limit_c1(-1.2, ceiling);
+        let mut max_step = 0.0_f64;
+        for i in -12000..=12000 {
+            let x = i as f64 * 0.0001;
+            let y = soft_limit_c1(x, ceiling);
+            max_step = max_step.max((y - prev_y).abs());
+            prev_y = y;
+            assert!(y.abs() <= ceiling + 1e-9, "soft_limit_c1 exceeded ceiling");
+        }
+        assert!(
+            max_step < 0.00015,
+            "soft_limit_c1 must be C1 continuous (no step pop), got max_step={max_step:.6}"
+        );
+
+        // 2. Real-world kick + bass transient burst using user's exact settings (53 Hz, -4.5 dB ceiling)
+        let sr = 48_000.0;
+        let frames = 24_000;
+        let mut dry = Vec::with_capacity(frames * 2);
+        for n in 0..frames {
+            let t = n as f64 / sr;
+            // Repeated punchy kick bursts (106 Hz + 53 Hz) crossing SubBassLeveler ceiling repeatedly
+            let beat_phase = (t * 2.5).fract();
+            let env = if beat_phase < 0.01 {
+                beat_phase / 0.01
+            } else {
+                (-(beat_phase - 0.01) * 8.0).exp()
+            };
+            let s = (env
+                * (0.55 * (2.0 * PI * 106.0 * t).sin() + 0.35 * (2.0 * PI * 53.0 * t).sin()))
+                as f32;
+            dry.push(s);
+            dry.push(s);
+        }
+
+        let mut stage = EpicenterBassStage::new();
+        stage.prepare(sr, 2);
+        stage.configure(&EpicenterDto {
+            enabled: true,
+            intensity: 55.0,
+            sweep_hz: 53.0,
+            wide: 1.4,
+            pfm_subsonic_hz: 24.0,
+            leveler_enabled: true,
+            output_ceiling_db: -4.5,
+        });
+        stage.reset();
+
+        let mut wet = dry.clone();
+        for chunk in wet.chunks_mut(512 * 2) {
+            let f = chunk.len() / 2;
+            stage.process_synthesis(chunk, f, 2);
+        }
+
+        // Inspect sample-to-sample slew of the ADDED Epicenter delta (wet - dry) on Left channel
+        let mut prev_delta = (wet[0] - dry[0]) as f64;
+        let mut max_delta_slew = 0.0_f64;
+        for f in 1..frames {
+            let delta = (wet[f * 2] - dry[f * 2]) as f64;
+            max_delta_slew = max_delta_slew.max((delta - prev_delta).abs());
+            prev_delta = delta;
+        }
+
+        assert!(
+            max_delta_slew < 0.020,
+            "Epicenter added sub-bass must be click/pop-free (max 1-sample slew < 0.020), got {max_delta_slew:.5}"
         );
     }
 }
