@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import {
   Activity,
   ArrowDownToLine,
+  ChevronDown,
   ChevronRight,
   Power,
   ShieldCheck,
@@ -19,8 +20,11 @@ import { RackBypassRailCable, RackCableConnector } from './RackCableConnector';
 export interface VerticalSignalRackProps {
   readonly snapshot: SignalRackSnapshot;
   readonly selectedModuleId: RackModuleId;
+  readonly expandedModuleId?: RackModuleId | null;
+  readonly accordionMode?: boolean;
   readonly hoveredModuleId: RackModuleId | null;
   readonly onSelectModule: (moduleId: RackModuleId) => void;
+  readonly onCollapseAll?: () => void;
   readonly onHoverModule: (moduleId: RackModuleId | null) => void;
   readonly onToggleModule: (moduleId: RackModuleId) => void;
   readonly renderInlineEditor?: (moduleId: RackModuleId) => ReactNode;
@@ -47,8 +51,11 @@ function renderModuleIcon(moduleId: RackModuleId) {
 export function VerticalSignalRack({
   snapshot,
   selectedModuleId,
+  expandedModuleId = null,
+  accordionMode = false,
   hoveredModuleId,
   onSelectModule,
+  onCollapseAll,
   onHoverModule,
   onToggleModule,
   renderInlineEditor,
@@ -96,9 +103,21 @@ export function VerticalSignalRack({
     >
       <div className="signal-rack-head">
         <span className="signal-rack-title">SIGNAL RACK</span>
-        <span className="signal-rack-chain-tag mono">
-          {snapshot.globalBypass ? 'MASTER BYPASS' : '4-STAGE DSP'}
-        </span>
+        <div className="signal-rack-head-actions">
+          {accordionMode && expandedModuleId !== null && onCollapseAll && (
+            <button
+              type="button"
+              className="rack-collapse-btn"
+              onClick={onCollapseAll}
+              aria-label="Collapse open effect settings"
+            >
+              Collapse
+            </button>
+          )}
+          <span className="signal-rack-chain-tag mono">
+            {snapshot.globalBypass ? 'MASTER BYPASS' : '4-STAGE DSP'}
+          </span>
+        </div>
       </div>
 
       <div className="signal-rack-rails scroll-area">
@@ -111,7 +130,8 @@ export function VerticalSignalRack({
         {/* Ordered DSP Rack Modules */}
         {modules.map((mod, idx) => {
           const moduleId = mod.id as RackModuleId;
-          const isSelected = selectedModuleId === moduleId;
+          const isExpanded = accordionMode ? expandedModuleId === moduleId : false;
+          const isSelected = accordionMode ? isExpanded : selectedModuleId === moduleId;
           const isHovered = hoveredModuleId === moduleId;
           const nextCable = cables[idx + 1];
 
@@ -125,8 +145,13 @@ export function VerticalSignalRack({
                 <div
                   role="button"
                   tabIndex={0}
-                  aria-pressed={isSelected}
-                  aria-label={`Select ${mod.label} module`}
+                  aria-pressed={!accordionMode ? isSelected : undefined}
+                  aria-expanded={accordionMode ? isExpanded : undefined}
+                  aria-label={
+                    accordionMode
+                      ? `${isExpanded ? 'Collapse' : 'Expand'} ${mod.label} settings`
+                      : `Select ${mod.label} module`
+                  }
                   className={`rack-unit rack-unit--${mod.accent} ${
                     isSelected ? 'rack-unit--selected' : ''
                   } ${isHovered ? 'rack-unit--hovered' : ''} ${
@@ -178,12 +203,25 @@ export function VerticalSignalRack({
                         {mod.alertBadge && (
                           <span className="rack-alert-pill mono">{mod.alertBadge}</span>
                         )}
-                        <span
-                          className={`rack-pointer ${isSelected ? 'rack-pointer--active' : ''}`}
-                          aria-hidden="true"
-                        >
-                          <ChevronRight size={14} />
-                        </span>
+                        {accordionMode ? (
+                          <span
+                            className={`rack-expand-chip ${isExpanded ? 'rack-expand-chip--open' : ''}`}
+                            aria-hidden="true"
+                          >
+                            <span>{isExpanded ? 'Hide' : 'Tune'}</span>
+                            <ChevronDown
+                              size={12}
+                              className={`rack-expand-chevron ${isExpanded ? 'rack-expand-chevron--open' : ''}`}
+                            />
+                          </span>
+                        ) : (
+                          <span
+                            className={`rack-pointer ${isSelected ? 'rack-pointer--active' : ''}`}
+                            aria-hidden="true"
+                          >
+                            <ChevronRight size={14} />
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -205,8 +243,8 @@ export function VerticalSignalRack({
                 {/* Curved dashed gray bypass cable along right rail when unit is bypassed */}
                 {mod.bypassed && <RackBypassRailCable />}
 
-                {/* Narrow-mode inline accordion slot inside the rack */}
-                {isSelected && renderInlineEditor && (
+                {/* Narrow-mode collapsible inline accordion slot inside the rack */}
+                {accordionMode && isExpanded && renderInlineEditor && (
                   <div className="rack-inline-accordion" role="region" aria-label={`${mod.label} controls`}>
                     {renderInlineEditor(moduleId)}
                   </div>

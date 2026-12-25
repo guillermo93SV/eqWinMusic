@@ -59,6 +59,7 @@ export function App() {
   );
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('rack');
   const [selectedModuleId, setSelectedModuleId] = useState<RackModuleId>('eq');
+  const [expandedNarrowModuleId, setExpandedNarrowModuleId] = useState<RackModuleId | null>(null);
   const [hoveredModuleId, setHoveredModuleId] = useState<RackModuleId | null>(null);
   const [linkedPresetIdForDevice, setLinkedPresetIdForDevice] = useState<string | null>(null);
   const [clipLatched, setClipLatched] = useState(false);
@@ -450,7 +451,14 @@ export function App() {
     ],
   );
 
-  const highlightedStage: RackModuleId | null = hoveredModuleId ?? selectedModuleId;
+  const handleToggleNarrowModule = useCallback((moduleId: RackModuleId) => {
+    setSelectedModuleId(moduleId);
+    setExpandedNarrowModuleId((prev) => (prev === moduleId ? null : moduleId));
+  }, []);
+
+  const highlightedStage: RackModuleId | null = isNarrowLayout
+    ? (hoveredModuleId ?? expandedNarrowModuleId)
+    : (hoveredModuleId ?? selectedModuleId);
 
   const presetStrip = (
     <PresetBar
@@ -558,8 +566,11 @@ export function App() {
               <VerticalSignalRack
                 snapshot={rackSnapshot}
                 selectedModuleId={selectedModuleId}
+                expandedModuleId={expandedNarrowModuleId}
+                accordionMode
                 hoveredModuleId={hoveredModuleId}
-                onSelectModule={setSelectedModuleId}
+                onSelectModule={handleToggleNarrowModule}
+                onCollapseAll={() => setExpandedNarrowModuleId(null)}
                 onHoverModule={setHoveredModuleId}
                 onToggleModule={handleToggleRackModule}
                 renderInlineEditor={(modId) => renderModuleEditor(modId, true)}

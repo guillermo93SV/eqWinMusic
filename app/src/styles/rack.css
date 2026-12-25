@@ -982,6 +982,78 @@
   padding: 0;
 }
 
+/* In vertical accordion mode, the rack card directly above already displays title/ON-OFF,
+   so hide duplicate headers inside the expanded body to keep neighboring modules visible. */
+.rack-editor--inline .leveler-header,
+.rack-editor--inline .epicenter-header,
+.rack-editor--inline .output-stage-head,
+.rack-editor--inline .eq-editor-toolbar .epicenter-title-static {
+  display: none;
+}
+
+.rack-editor--inline .eq-editor-toolbar {
+  justify-content: flex-end;
+}
+
+.signal-rack-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rack-collapse-btn {
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel-elevated);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.rack-collapse-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+.rack-expand-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.rack-unit:hover .rack-expand-chip {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.rack-expand-chip--open {
+  border-color: var(--border-strong);
+  background: var(--bg-panel-elevated);
+  color: var(--text-primary);
+}
+
+.rack-expand-chevron {
+  transition: transform 160ms ease;
+}
+
+.rack-expand-chevron--open {
+  transform: rotate(180deg);
+}
+
 .module-editor-panel {
   display: flex;
   flex-direction: column;
@@ -1430,19 +1502,21 @@
 
 @container studio (max-width: 839px) {
   .eq-canvas--unified {
-    height: 138px;
+    height: 112px;
   }
 
   .master-utility-strip {
     grid-template-columns: 1fr;
-    gap: 8px;
+    gap: 6px;
   }
 
   .master-inline-controls {
     border-left: 0;
     border-top: 1px solid var(--border-subtle);
     padding-left: 0;
-    padding-top: 7px;
+    padding-top: 6px;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 8px;
   }
 
   .output-dual-grid,
@@ -1477,8 +1551,8 @@
   }
 
   .master-inline-controls {
-    grid-template-columns: 1fr;
-    gap: 6px;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 8px;
   }
 
   .graphic-faders {
