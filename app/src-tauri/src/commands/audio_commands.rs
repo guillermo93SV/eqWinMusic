@@ -120,7 +120,9 @@ pub fn get_master_volume(
 pub fn set_master_volume(
     level: f32,
     controller: State<'_, Arc<EqController>>,
+    passthrough: State<'_, Arc<WasapiPassthroughEngine>>,
 ) -> EqWinResult<()> {
+    passthrough.update_master_volume(level);
     controller.set_master_volume(level)
 }
 
@@ -176,6 +178,16 @@ pub fn stop_passthrough_engine(
     passthrough: State<'_, Arc<WasapiPassthroughEngine>>,
 ) -> EqWinResult<EngineStatusDto> {
     Ok(passthrough.stop())
+}
+
+#[tauri::command]
+pub fn set_low_latency_mode(
+    enabled: bool,
+    passthrough: State<'_, Arc<WasapiPassthroughEngine>>,
+) -> Result<EngineStatusDto, String> {
+    passthrough
+        .set_low_latency_mode(enabled)
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]

@@ -148,6 +148,8 @@ impl EqController {
             bands: matched.bands,
             epicenter: matched.epicenter.unwrap_or(current.epicenter),
             input_leveler: matched.input_leveler.unwrap_or(current.input_leveler),
+            auto_loudness: matched.auto_loudness.unwrap_or(current.auto_loudness),
+            stereo_stage: matched.stereo_stage.unwrap_or(current.stereo_stage),
         }
         .sanitized();
 
@@ -368,6 +370,8 @@ mod tests {
                 device_id: Some("dev-1".into()),
                 epicenter: None,
                 input_leveler: None,
+                auto_loudness: None,
+                stereo_stage: None,
                 limiter_enabled: None,
                 balance: None,
             })
@@ -420,6 +424,8 @@ mod tests {
                 device_id: Some("dev-1".into()),
                 epicenter: None,
                 input_leveler: None,
+                auto_loudness: None,
+                stereo_stage: None,
                 limiter_enabled: None,
                 balance: None,
             })

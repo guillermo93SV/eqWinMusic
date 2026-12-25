@@ -14,9 +14,9 @@ Inspired by [eqMac](https://eqmac.app/) & boutique studio hardware racks · Buil
 
 <br />
 
-[![Download Windows Installer (.exe)](https://img.shields.io/badge/Download_for_Windows_10%2F11-Setup_.EXE_(Recomendado)-D9A441?style=for-the-badge&logo=windows&logoColor=111112)](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.1.0_x64-setup.exe)
+[![Download Windows Installer (.exe)](https://img.shields.io/badge/Download_for_Windows_10%2F11-Setup_.EXE_(Recomendado)-D9A441?style=for-the-badge&logo=windows&logoColor=111112)](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64-setup.exe)
 &nbsp;
-[![Download MSI Package](https://img.shields.io/badge/Download_MSI-Windows_Installer-2E2E33?style=for-the-badge)](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.1.0_x64_es-ES.msi)
+[![Download MSI Package](https://img.shields.io/badge/Download_MSI-Windows_Installer-2E2E33?style=for-the-badge)](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi)
 &nbsp;
 [![All Releases](https://img.shields.io/badge/All_Releases-GitHub-1F1F22?style=for-the-badge&logo=github)](https://github.com/guillermo93SV/eqWinMusic/releases)
 
@@ -35,8 +35,8 @@ Inspired by [eqMac](https://eqmac.app/) & boutique studio hardware racks · Buil
    *(O descárgalo desde la [página oficial de VB-Audio](https://vb-audio.com/Cable/). El instalador de `eqWinMusic` también detecta automáticamente si te falta y te ofrece abrir el enlace.)*
 
 2. **Descarga y ejecuta el instalador de `eqWinMusic`:**
-   - 👉 **[eqWinMusic_0.1.0_x64-setup.exe](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.1.0_x64-setup.exe)** *(Instalador NSIS recomendado)*
-   - 👉 **[eqWinMusic_0.1.0_x64_es-ES.msi](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.1.0_x64_es-ES.msi)** *(Paquete MSI alternativo)*
+   - 👉 **[eqWinMusic_0.2.0_x64-setup.exe](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64-setup.exe)** *(Instalador NSIS recomendado con actualizaciones automáticas firmadas)*
+   - 👉 **[eqWinMusic_0.2.0_x64_es-ES.msi](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi)** *(Paquete MSI alternativo)*
 
 Al abrir `eqWinMusic`, el ruteo `CABLE Output → Tus Bocinas/Audífonos` se activa automáticamente (restaurando tus bocinas físicas al salir) y el control de volumen del teclado/barra de tareas se sincroniza en tiempo real.
 
@@ -45,7 +45,7 @@ Al abrir `eqWinMusic`, el ruteo `CABLE Output → Tus Bocinas/Audífonos` se act
 ## Características principales
 
 - **Barra de Ruteo Hardware `IN ──▶ DSP LIVE ──▶ OUT`:** selecciona en 1 clic tanto tu **origen de audio** (`★ CABLE Output` para el audio del sistema, o cualquier interfaz USB / mixer / *Line-In* externo) como tu **salida física** (bocinas, soundbar Bluetooth, audífonos, DAC USB) con cambio en caliente.
-- **Rack Vertical de Señal con Cables Animados:** cadena DSP real en orden de estudio con indicadores LED, pulsos de señal reactivos al volumen real y cables curvos de *bypass* automático al apagar módulos:
+- **Rack Vertical de 4 Etapas con Cables Animados:** cadena DSP real en orden de estudio con indicadores LED, pulsos de señal reactivos al volumen real y cables curvos de *bypass* automático al apagar módulos:
   1. **Auto-Leveler (Input Loudness Stabilizer):** analizador RMS en vivo que nivela canciones suaves antes del Epicenter y el EQ (`Target RMS`, `Max Boost`, velocidades `Gentle / Normal / Fast`).
   2. **Purist Epicenter Bass + PFM 24 dB/oct:** restaurador sub-armónico de 3 voces inspiradas en hardware clásico, con *Sub-Bass Leveler* dedicado (`Output Ceiling` + medidor `Sub GR`) y filtro subsónico **PFM 24 dB/oct** post-EQ para proteger subwoofers compactos.
   3. **EQ + Shelves:**
@@ -53,10 +53,16 @@ Al abrir `eqWinMusic`, el ruteo `CABLE Output → Tus Bocinas/Audífonos` se act
      - **10-Band ISO** con curvas Butterworth suaves sin efecto sierra (`32 Hz` LowShelf → `16 kHz` HighShelf)
      - **Expert Parametric** hasta 32 bandas con edición interactiva de nodos sobre el espectro
      - **Low Shelf / High Shelf** independientes (alternables a modo *Cut* `HPF/LPF`)
-- **Master Output Unificado + Master Limiter:**
+  4. **Stereo Stage:** matriz **Mid/Side Stereo Width (`0–150%`)**, divisor de fase coherente **Mono Bass Crossover (`40–200 Hz`)** para sub-bajos más firmes y centrados, y **Crossfeed natural** para escucha sin fatiga en audífonos.
+- **Master Output Unificado + Auto-Loudness + Master Limiter:**
   - Analizador **FFT de 4096 puntos** (`11.7 Hz/bin`) a 60 fps con sombras por etapa y atenuación inteligente al inspeccionar un módulo (*Pre vs Post*).
+  - **Auto-Loudness Dinámico (Fletcher-Munson):** compensa automáticamente bajos y agudos al escuchar a volumen bajo (`Soft / Med / Deep`) leyendo tu volumen de Windows en tiempo real.
   - Medidores Stereo `L/R` en dBFS con indicador `CLIP`, **Master Volume** sincronizado con Windows, **Stereo Balance**, **Out Gain** con cálculo automático de *headroom* (`Auto -X.X dB`) y **Master Limiter** transparente anti-clipping.
-- **Presets de Rack Completo + Super Presets por dispositivo:** guarda y restaura todo el rack (`EQ + Shelves + Auto-Leveler + Epicenter + Limiter + Out Gain`) en 1 clic (`Save`, `+ New`, renombrar, eliminar) y vincula (`★`) un preset a cada dispositivo para que cargue solo al conectar tus audífonos o soundbar.
+- **Comparador Instantáneo `A | B` + Presets de Rack Completo + Import/Export:** alterna al instante entre dos curvas (`A / B`), guarda y restaura todo el rack en 1 clic (`Save`, `+ New`, renombrar, eliminar), vincula (`★`) un Super Preset a cada dispositivo, e importa/exporta `.json` o curvas estándar `.txt` de **EqualizerAPO / AutoEq / Oratory1990**.
+- **Atajos Globales + Baja Latencia + Actualizaciones Automáticas Firmadas:**
+  - Atajos globales incluso en el System Tray: `Ctrl+Alt+E` (Bypass), `Ctrl+Alt+B` (Epicenter), `Ctrl+Alt+W` (Mostrar/Ocultar).
+  - **Modo Baja Latencia (~6 ms)** para interfaces USB y mixers externos.
+  - **Auto-Updater firmado criptográficamente** conectado a GitHub Releases (avisa y actualiza en 1 clic).
 - **App Volume Mixer:** control de volumen, silencio y medidores VU por aplicación usando Windows Core Audio (`IAudioSessionManager2`).
 - **Ventana Nativa de Windows 11 + System Tray:** controles nativos oscuros con Snap Layouts, modo consola ancha (`1120×860`) y modo **Rack Vertical compacto** con acordeón plegable (`< 840 px`), cierre silencioso al System Tray sin cortar la música y modo *Bluetooth Battery Sleep* tras silencio prolongado.
 
@@ -109,8 +115,8 @@ npx tauri build --bundles nsis,msi
 ```
 
 Los instaladores se generan en:
-- `app/src-tauri/target/release/bundle/nsis/eqWinMusic_0.1.0_x64-setup.exe`
-- `app/src-tauri/target/release/bundle/msi/eqWinMusic_0.1.0_x64_es-ES.msi`
+- `app/src-tauri/target/release/bundle/nsis/eqWinMusic_0.2.0_x64-setup.exe`
+- `app/src-tauri/target/release/bundle/msi/eqWinMusic_0.2.0_x64_es-ES.msi`
 
 *(Opcional — módulos nativos C++20):*
 ```powershell

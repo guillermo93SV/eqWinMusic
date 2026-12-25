@@ -371,6 +371,122 @@ impl EpicenterDto {
     }
 }
 
+pub const MIN_AUTO_LOUDNESS_STRENGTH: f32 = 0.0;
+pub const MAX_AUTO_LOUDNESS_STRENGTH: f32 = 1.0;
+pub const DEFAULT_AUTO_LOUDNESS_STRENGTH: f32 = 0.55;
+
+pub const MIN_STEREO_WIDTH: f32 = 0.0;
+pub const MAX_STEREO_WIDTH: f32 = 1.5;
+pub const DEFAULT_STEREO_WIDTH: f32 = 1.0;
+pub const MIN_MONO_BASS_HZ: f32 = 40.0;
+pub const MAX_MONO_BASS_HZ: f32 = 200.0;
+pub const DEFAULT_MONO_BASS_HZ: f32 = 100.0;
+pub const MIN_CROSSFEED: f32 = 0.0;
+pub const MAX_CROSSFEED: f32 = 1.0;
+pub const DEFAULT_CROSSFEED: f32 = 0.0;
+
+fn default_auto_loudness_strength() -> f32 {
+    DEFAULT_AUTO_LOUDNESS_STRENGTH
+}
+
+fn default_stereo_width() -> f32 {
+    DEFAULT_STEREO_WIDTH
+}
+
+fn default_mono_bass_hz() -> f32 {
+    DEFAULT_MONO_BASS_HZ
+}
+
+/// Fletcher-Munson equal-loudness contour compensation parameters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoLoudnessDto {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_auto_loudness_strength")]
+    pub strength: f32,
+}
+
+impl Default for AutoLoudnessDto {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            strength: DEFAULT_AUTO_LOUDNESS_STRENGTH,
+        }
+    }
+}
+
+impl AutoLoudnessDto {
+    /// Returns a clamped, NaN-free copy safe to apply to real-time DSP.
+    pub fn sanitized(&self) -> Self {
+        Self {
+            enabled: self.enabled,
+            strength: sanitize_clamped(
+                self.strength,
+                DEFAULT_AUTO_LOUDNESS_STRENGTH,
+                MIN_AUTO_LOUDNESS_STRENGTH,
+                MAX_AUTO_LOUDNESS_STRENGTH,
+            ),
+        }
+    }
+}
+
+/// Stereo image width, Mono Bass crossover, and acoustic headphone crossfeed parameters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StereoStageDto {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_stereo_width")]
+    pub width: f32,
+    #[serde(default = "default_mono_bass_hz")]
+    pub mono_bass_hz: f32,
+    #[serde(default)]
+    pub crossfeed: f32,
+}
+
+impl Default for StereoStageDto {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            width: DEFAULT_STEREO_WIDTH,
+            mono_bass_hz: DEFAULT_MONO_BASS_HZ,
+            crossfeed: DEFAULT_CROSSFEED,
+        }
+    }
+}
+
+impl StereoStageDto {
+    /// Returns a clamped, NaN-free copy safe to apply to real-time DSP.
+    /// Values of `mono_bass_hz < 40.0` clamp to `0.0` (meaning mono bass off).
+    pub fn sanitized(&self) -> Self {
+        let mono_bass_hz = if !self.mono_bass_hz.is_finite() {
+            DEFAULT_MONO_BASS_HZ
+        } else if self.mono_bass_hz < MIN_MONO_BASS_HZ {
+            0.0
+        } else {
+            self.mono_bass_hz.clamp(MIN_MONO_BASS_HZ, MAX_MONO_BASS_HZ)
+        };
+
+        Self {
+            enabled: self.enabled,
+            width: sanitize_clamped(
+                self.width,
+                DEFAULT_STEREO_WIDTH,
+                MIN_STEREO_WIDTH,
+                MAX_STEREO_WIDTH,
+            ),
+            mono_bass_hz,
+            crossfeed: sanitize_clamped(
+                self.crossfeed,
+                DEFAULT_CROSSFEED,
+                MIN_CROSSFEED,
+                MAX_CROSSFEED,
+            ),
+        }
+    }
+}
+
 /// Complete real-time DSP state matching frontend `DspStateDto`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -388,6 +504,10 @@ pub struct DspStateDto {
     pub epicenter: EpicenterDto,
     #[serde(default)]
     pub input_leveler: InputLevelerDto,
+    #[serde(default)]
+    pub auto_loudness: AutoLoudnessDto,
+    #[serde(default)]
+    pub stereo_stage: StereoStageDto,
 }
 
 impl Default for DspStateDto {
@@ -456,6 +576,8 @@ impl DspStateDto {
                 .collect(),
             epicenter: self.epicenter.sanitized(),
             input_leveler: self.input_leveler.sanitized(),
+            auto_loudness: self.auto_loudness.sanitized(),
+            stereo_stage: self.stereo_stage.sanitized(),
         }
     }
 }
@@ -486,6 +608,10 @@ pub struct PresetDto {
     pub epicenter: Option<EpicenterDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_leveler: Option<InputLevelerDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_loudness: Option<AutoLoudnessDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stereo_stage: Option<StereoStageDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limiter_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -631,6 +757,10 @@ pub struct EngineStatusDto {
     pub input_leveler_gain_db: f32,
     #[serde(default)]
     pub idle_standby: bool,
+    #[serde(default)]
+    pub low_latency_mode: bool,
+    #[serde(default)]
+    pub latency_ms: f32,
     pub last_error: Option<String>,
 }
 
@@ -649,6 +779,8 @@ impl Default for EngineStatusDto {
             input_rms_dbfs: DEFAULT_SILENT_DBFS,
             input_leveler_gain_db: 0.0,
             idle_standby: false,
+            low_latency_mode: false,
+            latency_ms: 0.0,
             last_error: None,
         }
     }
@@ -719,6 +851,56 @@ mod tests {
         assert!(!state.epicenter.enabled);
         assert_eq!(state.epicenter.sweep_hz, 42.0);
         assert_eq!(state.epicenter.pfm_subsonic_hz, 28.0);
+        assert!(!state.auto_loudness.enabled);
+        assert_eq!(state.auto_loudness.strength, DEFAULT_AUTO_LOUDNESS_STRENGTH);
+        assert!(!state.stereo_stage.enabled);
+        assert_eq!(state.stereo_stage.width, DEFAULT_STEREO_WIDTH);
+        assert_eq!(state.stereo_stage.mono_bass_hz, DEFAULT_MONO_BASS_HZ);
+        assert_eq!(state.stereo_stage.crossfeed, DEFAULT_CROSSFEED);
+    }
+
+    #[test]
+    fn auto_loudness_and_stereo_stage_dtos_sanitize_and_default_compatibly() {
+        let dirty_loudness = AutoLoudnessDto {
+            enabled: true,
+            strength: 2.5,
+        };
+        assert_eq!(dirty_loudness.sanitized().strength, 1.0);
+        let nan_loudness = AutoLoudnessDto {
+            enabled: true,
+            strength: f32::NAN,
+        };
+        assert_eq!(
+            nan_loudness.sanitized().strength,
+            DEFAULT_AUTO_LOUDNESS_STRENGTH
+        );
+
+        let dirty_stereo = StereoStageDto {
+            enabled: true,
+            width: 3.0,
+            mono_bass_hz: 25.0,
+            crossfeed: -0.5,
+        };
+        let clean_stereo = dirty_stereo.sanitized();
+        assert_eq!(clean_stereo.width, MAX_STEREO_WIDTH);
+        assert_eq!(clean_stereo.mono_bass_hz, 0.0);
+        assert_eq!(clean_stereo.crossfeed, 0.0);
+
+        let high_mono = StereoStageDto {
+            enabled: true,
+            width: f32::NAN,
+            mono_bass_hz: 350.0,
+            crossfeed: 2.0,
+        }
+        .sanitized();
+        assert_eq!(high_mono.width, DEFAULT_STEREO_WIDTH);
+        assert_eq!(high_mono.mono_bass_hz, MAX_MONO_BASS_HZ);
+        assert_eq!(high_mono.crossfeed, 1.0);
+
+        let parsed_loudness: AutoLoudnessDto = serde_json::from_str("{}").unwrap();
+        assert_eq!(parsed_loudness, AutoLoudnessDto::default());
+        let parsed_stereo: StereoStageDto = serde_json::from_str("{}").unwrap();
+        assert_eq!(parsed_stereo, StereoStageDto::default());
     }
 
     #[test]

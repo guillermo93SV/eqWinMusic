@@ -508,6 +508,8 @@ mod tests {
             bands,
             epicenter: EpicenterDto::default(),
             input_leveler: InputLevelerDto::default(),
+            auto_loudness: crate::domain::models::AutoLoudnessDto::default(),
+            stereo_stage: crate::domain::models::StereoStageDto::default(),
         };
 
         let snapshot = DspParametersSnapshot::from(&state);

@@ -16,6 +16,7 @@ export interface ApoStatusBannerProps {
   readonly autostartEnabled: boolean;
   readonly isTauri: boolean;
   readonly onToggleAutostart: (enabled: boolean) => Promise<void>;
+  readonly onToggleLowLatency: (enabled: boolean) => Promise<void>;
   readonly onStartPassthrough: (
     captureDeviceId: string | null,
     renderDeviceId: string | null,
@@ -36,6 +37,7 @@ export function ApoStatusBanner({
   autostartEnabled,
   isTauri,
   onToggleAutostart,
+  onToggleLowLatency,
   onStartPassthrough,
   onStopPassthrough,
 }: ApoStatusBannerProps) {
@@ -61,6 +63,7 @@ export function ApoStatusBanner({
   );
   const [busy, setBusy] = useState(false);
   const [autostartBusy, setAutostartBusy] = useState(false);
+  const [lowLatencyBusy, setLowLatencyBusy] = useState(false);
 
   useEffect(() => {
     if (!selectedCaptureId && defaultCapture) {
@@ -103,6 +106,18 @@ export function ApoStatusBanner({
       await onToggleAutostart(!autostartEnabled);
     } finally {
       setAutostartBusy(false);
+    }
+  };
+
+  const lowLatencyEnabled = Boolean(engineStatus?.lowLatencyMode);
+  const latencyMs = engineStatus?.latencyMs ?? (lowLatencyEnabled ? 6.0 : 20.0);
+
+  const handleLowLatencyClick = async () => {
+    setLowLatencyBusy(true);
+    try {
+      await onToggleLowLatency(!lowLatencyEnabled);
+    } finally {
+      setLowLatencyBusy(false);
     }
   };
 
@@ -204,6 +219,29 @@ export function ApoStatusBanner({
           disabled={autostartBusy}
           className={`toggle-switch ${autostartEnabled ? 'toggle-switch--on' : ''}`}
           onClick={() => void handleAutostartClick()}
+        >
+          <span className="toggle-switch-knob" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="setting-switch-row">
+        <div className="setting-switch-copy">
+          <span id="low-latency-label" className="setting-switch-title">
+            Low-Latency Mode (USB Interface / Mixer)
+          </span>
+          <span className="setting-switch-sub mono">
+            Buffer latency ~{latencyMs.toFixed(1)} ms ·{' '}
+            {lowLatencyEnabled ? 'Ultra-responsive monitoring' : 'Standard glitch-safe buffer'}
+          </span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={lowLatencyEnabled}
+          aria-labelledby="low-latency-label"
+          disabled={lowLatencyBusy}
+          className={`toggle-switch ${lowLatencyEnabled ? 'toggle-switch--on' : ''}`}
+          onClick={() => void handleLowLatencyClick()}
         >
           <span className="toggle-switch-knob" aria-hidden="true" />
         </button>

@@ -216,7 +216,8 @@ impl SessionStore for InMemorySessionStore {
 mod tests {
     use super::*;
     use crate::domain::models::{
-        ChannelMask, EpicenterDto, EqBandDto, EqMode, FilterType, InputLevelerDto,
+        AutoLoudnessDto, ChannelMask, EpicenterDto, EqBandDto, EqMode, FilterType,
+        InputLevelerDto, StereoStageDto,
     };
     use uuid::Uuid;
 
@@ -241,6 +242,8 @@ mod tests {
                 }],
                 epicenter: EpicenterDto::default(),
                 input_leveler: InputLevelerDto::default(),
+                auto_loudness: AutoLoudnessDto::default(),
+                stereo_stage: StereoStageDto::default(),
             },
             preferred_render_device_id: device_id.map(ToOwned::to_owned),
         }

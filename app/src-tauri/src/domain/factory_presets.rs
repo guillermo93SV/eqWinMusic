@@ -1,6 +1,6 @@
 use crate::domain::models::{
-    ChannelMask, DspStateDto, EpicenterDto, EqBandDto, EqMode, FilterType, InputLevelerDto,
-    PresetCategory, PresetDto, DEFAULT_LIMITER_CEILING_DB,
+    AutoLoudnessDto, ChannelMask, DspStateDto, EpicenterDto, EqBandDto, EqMode, FilterType,
+    InputLevelerDto, PresetCategory, PresetDto, StereoStageDto, DEFAULT_LIMITER_CEILING_DB,
 };
 
 /// ISO 10-band graphic EQ center frequencies in Hz.
@@ -25,6 +25,8 @@ pub fn default_basic_state() -> DspStateDto {
         ],
         epicenter: EpicenterDto::default(),
         input_leveler: InputLevelerDto::default(),
+        auto_loudness: AutoLoudnessDto::default(),
+        stereo_stage: StereoStageDto::default(),
     }
 }
 
@@ -44,6 +46,8 @@ pub fn default_advanced_state() -> DspStateDto {
         bands: build_ten_bands([0.0; 10]),
         epicenter: EpicenterDto::default(),
         input_leveler: InputLevelerDto::default(),
+        auto_loudness: AutoLoudnessDto::default(),
+        stereo_stage: StereoStageDto::default(),
     }
 }
 
@@ -60,6 +64,8 @@ pub fn default_expert_state() -> DspStateDto {
         bands: build_ten_bands([0.0; 10]),
         epicenter: EpicenterDto::default(),
         input_leveler: InputLevelerDto::default(),
+        auto_loudness: AutoLoudnessDto::default(),
+        stereo_stage: StereoStageDto::default(),
     }
 }
 
@@ -118,6 +124,8 @@ fn make_clean_bass_punch_preset() -> PresetDto {
         device_id: None,
         epicenter: None,
         input_leveler: None,
+        auto_loudness: None,
+        stereo_stage: None,
         limiter_enabled: None,
         balance: None,
     }
@@ -150,6 +158,8 @@ fn make_factory_preset(id: &str, name: &str, preamp_db: f32, gains: [f32; 10]) -
         device_id: None,
         epicenter: None,
         input_leveler: None,
+        auto_loudness: None,
+        stereo_stage: None,
         limiter_enabled: None,
         balance: None,
     }

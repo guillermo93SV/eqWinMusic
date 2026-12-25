@@ -46,14 +46,18 @@ impl EndpointVolumeController for RoutedEndpointVolume {
     fn get_master_volume(&self) -> EqWinResult<MasterVolumeDto> {
         if let Some(render_id) = self.active_physical_render_id() {
             if let Ok(vol) = self.base.get_device_volume(&render_id) {
+                self.passthrough.update_master_volume(vol.level);
                 return Ok(vol);
             }
         }
-        self.base.get_master_volume()
+        let vol = self.base.get_master_volume()?;
+        self.passthrough.update_master_volume(vol.level);
+        Ok(vol)
     }
 
     fn set_master_volume(&self, level: f32) -> EqWinResult<()> {
         let clamped = level.clamp(0.0, 1.0);
+        self.passthrough.update_master_volume(clamped);
         if let Some(render_id) = self.active_physical_render_id() {
             self.base.set_device_volume(&render_id, clamped)?;
             // Mirror to default Windows endpoint (CABLE Input) so the taskbar volume icon stays synced.
@@ -154,6 +158,7 @@ impl VolumeSyncService {
                             if let Ok(phys) = volume.get_device_volume(&render_id) {
                                 let _ = volume.set_master_volume(phys.level);
                                 let _ = volume.set_master_mute(phys.muted);
+                                passthrough.update_master_volume(phys.level);
                                 last_synced = Some(phys);
                                 let _ = app_handle.emit(MASTER_VOLUME_CHANGED_EVENT, phys);
                             }
@@ -167,12 +172,14 @@ impl VolumeSyncService {
                                 VolumeSyncAction::ApplyToPhysical(target) => {
                                     let _ = volume.set_device_volume(&render_id, target.level);
                                     let _ = volume.set_device_mute(&render_id, target.muted);
+                                    passthrough.update_master_volume(target.level);
                                     last_synced = Some(target);
                                     let _ = app_handle.emit(MASTER_VOLUME_CHANGED_EVENT, target);
                                 }
                                 VolumeSyncAction::ApplyToVirtual(target) => {
                                     let _ = volume.set_master_volume(target.level);
                                     let _ = volume.set_master_mute(target.muted);
+                                    passthrough.update_master_volume(target.level);
                                     last_synced = Some(target);
                                     let _ = app_handle.emit(MASTER_VOLUME_CHANGED_EVENT, target);
                                 }

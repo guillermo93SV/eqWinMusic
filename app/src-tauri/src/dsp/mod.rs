@@ -1,3 +1,4 @@
+pub mod auto_loudness;
 pub mod biquad;
 pub mod engine;
 pub mod epicenter;
@@ -8,7 +9,9 @@ pub mod resampler;
 pub mod silence_gate;
 pub mod smoother;
 pub mod stages;
+pub mod stereo_stage;
 
+pub use auto_loudness::AutoLoudnessStage;
 pub use biquad::{BiquadCoefficients, BiquadFilter};
 pub use engine::RealtimeDspEngine;
 pub use epicenter::{EpicenterBassStage, SubBassLeveler};
@@ -19,3 +22,4 @@ pub use resampler::{CubicHermiteResampler, LinearResampler};
 pub use silence_gate::{IdleSilenceDetector, SilenceState};
 pub use smoother::ParameterSmoother;
 pub use stages::{GainStage, StereoBalanceStage, TransparentBassLimiter};
+pub use stereo_stage::StereoStage;

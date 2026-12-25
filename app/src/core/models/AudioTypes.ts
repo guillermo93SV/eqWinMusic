@@ -61,6 +61,8 @@ export interface EngineStatusDto {
   inputLevelerGainDb?: number;
   lastError: string | null;
   idleStandby?: boolean;
+  lowLatencyMode?: boolean;
+  latencyMs?: number;
 }
 
 export type SpectrumSource = 'apo' | 'dsp' | 'loopback' | 'idle';
@@ -116,6 +118,18 @@ export interface InputLevelerDto {
   speed: LevelerSpeed;
 }
 
+export interface AutoLoudnessDto {
+  enabled: boolean;
+  strength: number;
+}
+
+export interface StereoStageDto {
+  enabled: boolean;
+  width: number;
+  monoBassHz: number;
+  crossfeed: number;
+}
+
 export interface DspStateDto {
   bypass: boolean;
   preampDb: number;
@@ -126,6 +140,8 @@ export interface DspStateDto {
   bands: EqBandDto[];
   epicenter?: EpicenterDto;
   inputLeveler?: InputLevelerDto;
+  autoLoudness?: AutoLoudnessDto;
+  stereoStage?: StereoStageDto;
 }
 
 export type PresetCategory = 'factory' | 'user' | 'autoeq';
@@ -140,6 +156,8 @@ export interface PresetDto {
   deviceId?: string | null;
   epicenter?: EpicenterDto;
   inputLeveler?: InputLevelerDto;
+  autoLoudness?: AutoLoudnessDto;
+  stereoStage?: StereoStageDto;
   limiterEnabled?: boolean;
   balance?: number;
 }

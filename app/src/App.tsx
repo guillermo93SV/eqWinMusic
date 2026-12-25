@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Info } from 'lucide-react';
+import { DownloadCloud, Info, X } from 'lucide-react';
 import { AppMixerView } from './components/AppMixerView';
 import { HeaderBar, type WorkspaceView } from './components/HeaderBar';
 import { MasterOutputVisualizer } from './components/MasterOutputVisualizer';
@@ -28,9 +28,12 @@ import {
   type RackModuleId,
   type SignalStageId,
 } from './core/models/SignalRackModel';
+import { AbCompareController, type CompareSlot } from './core/services/AbCompareController';
 import { EngineRoutingHelper } from './core/services/EngineRoutingHelper';
 import { LiveSpectrumController } from './core/services/LiveSpectrumController';
+import { PresetImportExportService } from './core/services/PresetImportExportService';
 import { PresetService } from './core/services/PresetService';
+import { UpdateService, type UpdateCheckResult } from './core/services/UpdateService';
 
 const NARROW_MEDIA_QUERY = '(max-width: 839px)';
 
@@ -38,6 +41,7 @@ export function App() {
   const isTauri = AudioGatewayFactory.isTauriRuntime();
   const gateway = useMemo(() => AudioGatewayFactory.create(), []);
   const presetService = useMemo(() => new PresetService(gateway), [gateway]);
+  const updateService = useMemo(() => new UpdateService(), []);
   const calculator = useMemo(() => new FrequencyResponseCalculator(), []);
   const spectrumController = useMemo(
     () =>
@@ -70,6 +74,13 @@ export function App() {
   const [clipLatched, setClipLatched] = useState(false);
   const [infoDialogOpen, setInfoDialogOpen] = useState(false);
   const [outputPeakDbfs, setOutputPeakDbfs] = useState<number>(-60);
+  const [activeCompareSlot, setActiveCompareSlot] = useState<CompareSlot>('A');
+  const [compareHasDiff, setCompareHasDiff] = useState(false);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateInstalling, setUpdateInstalling] = useState(false);
+  const [updateProgressPct, setUpdateProgressPct] = useState<number | null>(null);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
   const [isNarrowLayout, setIsNarrowLayout] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia(NARROW_MEDIA_QUERY).matches : false,
   );
@@ -77,17 +88,23 @@ export function App() {
   const persistTimerRef = useRef<number | null>(null);
   const lastAppliedJsonRef = useRef<string>('');
   const rememberedEqBandIdsRef = useRef<Set<string> | null>(null);
+  const abControllerRef = useRef<AbCompareController>(
+    new AbCompareController(EqProfileModel.createDefault('advanced').toDto()),
+  );
 
   const commitProfile = useCallback(
     (next: EqProfileModel) => {
       setProfile(next);
+      const nextDto = next.toDto();
+      abControllerRef.current.updateActive(nextDto);
+      setCompareHasDiff(abControllerRef.current.hasDifference());
+
       if (persistTimerRef.current !== null) {
         window.clearTimeout(persistTimerRef.current);
       }
       persistTimerRef.current = window.setTimeout(() => {
-        const dto = next.toDto();
-        lastAppliedJsonRef.current = JSON.stringify(dto);
-        void gateway.applyDspState(dto);
+        lastAppliedJsonRef.current = JSON.stringify(nextDto);
+        void gateway.applyDspState(nextDto);
       }, 24);
     },
     [gateway],
@@ -149,6 +166,9 @@ export function App() {
 
       const loadedProfile = EqProfileModel.fromDto(dspDto);
       lastAppliedJsonRef.current = JSON.stringify(dspDto);
+      abControllerRef.current.resetBoth(loadedProfile.toDto());
+      setActiveCompareSlot('A');
+      setCompareHasDiff(false);
       setProfile(loadedProfile);
       if (initialDevId) {
         setLinkedPresetIdForDevice(presetService.findSuperPresetIdForDevice(initialDevId));
@@ -185,7 +205,10 @@ export function App() {
         const serialized = JSON.stringify(externalDto);
         if (serialized === lastAppliedJsonRef.current) return;
         lastAppliedJsonRef.current = serialized;
-        setProfile(EqProfileModel.fromDto(externalDto));
+        const externalModel = EqProfileModel.fromDto(externalDto);
+        abControllerRef.current.updateActive(externalModel.toDto());
+        setCompareHasDiff(abControllerRef.current.hasDifference());
+        setProfile(externalModel);
       });
 
       const unsubEngine = await gateway.subscribeToEngineStatusChanged((nextStatus) => {
@@ -234,6 +257,47 @@ export function App() {
     }, 170);
     return () => window.clearInterval(timer);
   }, [spectrumController]);
+
+  // Quiet background update check (3s after launch so startup remains instant)
+  useEffect(() => {
+    if (!isTauri) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void updateService.checkForUpdate().then((res) => {
+        if (!cancelled) setUpdateResult(res);
+      });
+    }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isTauri, updateService]);
+
+  const handleCheckForUpdates = useCallback(async () => {
+    setUpdateChecking(true);
+    try {
+      const res = await updateService.checkForUpdate();
+      setUpdateResult(res);
+      if (res.available) {
+        setUpdateBannerDismissed(false);
+      }
+    } finally {
+      setUpdateChecking(false);
+    }
+  }, [updateService]);
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!updateResult?.install || updateInstalling) return;
+    setUpdateInstalling(true);
+    setUpdateProgressPct(0);
+    try {
+      await updateResult.install((progress) => {
+        setUpdateProgressPct(progress.percent);
+      });
+    } finally {
+      setUpdateInstalling(false);
+    }
+  }, [updateResult, updateInstalling]);
 
   // Live Engine Status & Limiter GR polling (200 ms active / 500 ms Tauri standby)
   const isEngineActive = Boolean(engineStatus?.active);
@@ -288,6 +352,11 @@ export function App() {
   const handleToggleAutostart = async (enabled: boolean) => {
     const confirmed = await gateway.setAutostartEnabled(enabled);
     setAutostartEnabled(confirmed);
+  };
+
+  const handleToggleLowLatency = async (enabled: boolean) => {
+    const nextStatus = await gateway.setLowLatencyMode(enabled);
+    setEngineStatus(nextStatus);
   };
 
   const handleStartPassthrough = async (
@@ -355,6 +424,10 @@ export function App() {
     }
     if (moduleId === 'epicenter') {
       commitProfile(profile.withEpicenter({ enabled: !profile.epicenter.enabled }));
+      return;
+    }
+    if (moduleId === 'stereo') {
+      commitProfile(profile.withStereoStage({ enabled: !profile.stereoStage.enabled }));
       return;
     }
 
@@ -448,6 +521,61 @@ export function App() {
     setPresets(await presetService.listAllPresets());
   };
 
+  const handleSwitchCompareSlot = (slot: CompareSlot) => {
+    if (slot === abControllerRef.current.getActiveSlot()) return;
+    const nextDto = abControllerRef.current.switchSlot(slot);
+    setActiveCompareSlot(slot);
+    setCompareHasDiff(abControllerRef.current.hasDifference());
+    const nextModel = EqProfileModel.fromDto(nextDto);
+    setProfile(nextModel);
+    lastAppliedJsonRef.current = JSON.stringify(nextDto);
+    void gateway.applyDspState(nextDto);
+  };
+
+  const handleCopyCompareSlot = () => {
+    abControllerRef.current.copyActiveToOther();
+    setCompareHasDiff(abControllerRef.current.hasDifference());
+  };
+
+  const handleExportCurrentPreset = () => {
+    const exportDto: PresetDto = activePreset
+      ? {
+          ...activePreset,
+          mode: profile.mode,
+          preampDb: profile.preampDb,
+          bands: profile.bands.map((b) => b.toDto()),
+          epicenter: { ...profile.epicenter },
+          inputLeveler: { ...profile.inputLeveler },
+          autoLoudness: { ...profile.autoLoudness },
+          stereoStage: { ...profile.stereoStage },
+          limiterEnabled: profile.limiterEnabled,
+          balance: profile.balance,
+        }
+      : {
+          id: `export-${Date.now().toString(36)}`,
+          name: 'eqWinMusic Custom Rack',
+          category: 'user',
+          mode: profile.mode,
+          preampDb: profile.preampDb,
+          bands: profile.bands.map((b) => b.toDto()),
+          deviceId: null,
+          epicenter: { ...profile.epicenter },
+          inputLeveler: { ...profile.inputLeveler },
+          autoLoudness: { ...profile.autoLoudness },
+          stereoStage: { ...profile.stereoStage },
+          limiterEnabled: profile.limiterEnabled,
+          balance: profile.balance,
+        };
+    PresetImportExportService.downloadPresetAsJson(exportDto);
+  };
+
+  const handleImportPresetFile = async (content: string, fileName: string) => {
+    const parsed = PresetImportExportService.parseImportedText(content, fileName);
+    const saved = await presetService.importUserPreset(parsed);
+    setPresets(await presetService.listAllPresets());
+    commitProfile(profile.applyPreset(saved));
+  };
+
   const bandDtos = useMemo(() => profile.bands.map((b) => b.toDto()), [profile.bands]);
   const hpfBand = useMemo(() => profile.getAuxPassFilter('low').toDto(), [profile]);
   const lpfBand = useMemo(() => profile.getAuxPassFilter('high').toDto(), [profile]);
@@ -511,12 +639,18 @@ export function App() {
       isModified={isPresetModified}
       currentDevice={currentDevice}
       linkedPresetIdForDevice={linkedPresetIdForDevice}
+      activeCompareSlot={activeCompareSlot}
+      compareHasDiff={compareHasDiff}
+      onSwitchCompareSlot={handleSwitchCompareSlot}
+      onCopyCompareSlot={handleCopyCompareSlot}
       onApplyPreset={handleApplyPreset}
       onUpdatePreset={(preset) => void handleUpdatePreset(preset)}
       onSavePresetAs={(name) => void handleSavePreset(name)}
       onRenamePreset={(preset, newName) => void handleRenamePreset(preset, newName)}
       onDeletePreset={(id) => void handleDeletePreset(id)}
       onToggleSuperPreset={(p) => void handleToggleSuperPreset(p)}
+      onExportCurrentPreset={handleExportCurrentPreset}
+      onImportPresetFile={handleImportPresetFile}
     />
   );
 
@@ -528,6 +662,8 @@ export function App() {
       suggestedPreampDb={suggestedPreampDb}
       eqPeakBoostDb={eqPeakBoostDb}
       epicenter={profile.epicenter}
+      stereoStage={profile.stereoStage}
+      autoLoudness={profile.autoLoudness}
       inputLevelerEnabled={profile.inputLeveler.enabled}
       inputLevelerGainDb={engineStatus?.inputLevelerGainDb ?? 0}
       limiterEnabled={profile.limiterEnabled}
@@ -547,6 +683,7 @@ export function App() {
       onChangePreampDb={(db) => commitProfile(profile.withPreampDb(db))}
       onToggleLimiter={() => commitProfile(profile.withLimiterEnabled(!profile.limiterEnabled))}
       onApplyAutoPreamp={() => commitProfile(profile.withPreampDb(suggestedPreampDb))}
+      onChangeAutoLoudness={(patch) => commitProfile(profile.withAutoLoudness(patch))}
     />
   );
 
@@ -559,6 +696,7 @@ export function App() {
       lpfBand={lpfBand}
       epicenter={profile.epicenter}
       inputLeveler={profile.inputLeveler}
+      stereoStage={profile.stereoStage}
       inputRmsDbfs={engineStatus?.inputRmsDbfs ?? -60}
       inputLevelerGainDb={engineStatus?.inputLevelerGainDb ?? 0}
       epicenterGrDb={engineStatus?.epicenterGrDb ?? 0}
@@ -573,8 +711,11 @@ export function App() {
       onResetEq={() => commitProfile(profile.resetBands())}
       onChangeEpicenter={(patch) => commitProfile(profile.withEpicenter(patch))}
       onChangeInputLeveler={(patch) => commitProfile(profile.withInputLeveler(patch))}
+      onChangeStereoStage={(patch) => commitProfile(profile.withStereoStage(patch))}
     />
   );
+
+  const showUpdateBanner = Boolean(updateResult?.available && !updateBannerDismissed);
 
   return (
     <main className={`studio-shell ${profile.bypass ? 'popover-shell--bypassed' : ''}`}>
@@ -595,11 +736,52 @@ export function App() {
         onSelectDevice={(id) => void handleSelectDevice(id)}
         onToggleEnabled={() => commitProfile(profile.withBypass(!profile.bypass))}
         onToggleAutostart={handleToggleAutostart}
+        onToggleLowLatency={handleToggleLowLatency}
         onStartPassthrough={handleStartPassthrough}
         onStopPassthrough={handleStopPassthrough}
         onHideToTray={() => void gateway.hideToTray()}
         onStartDrag={() => void gateway.startWindowDrag()}
       />
+
+      {showUpdateBanner && updateResult?.version && (
+        <div className="update-banner" role="status" aria-live="polite">
+          <div className="update-banner-left">
+            <DownloadCloud size={13} aria-hidden="true" />
+            <span className="mono">
+              <strong>v{updateResult.version}</strong> available
+              {updateInstalling && updateProgressPct !== null
+                ? ` · Downloading ${updateProgressPct}%`
+                : ' · Ready to install'}
+            </span>
+            {updateInstalling && updateProgressPct !== null && (
+              <div className="update-progress-track" aria-hidden="true">
+                <div
+                  className="update-progress-fill"
+                  style={{ width: `${updateProgressPct}%` }}
+                />
+              </div>
+            )}
+          </div>
+          <div className="update-banner-actions">
+            <button
+              type="button"
+              className="mini-badge-btn mini-badge-btn--active"
+              disabled={updateInstalling}
+              onClick={() => void handleInstallUpdate()}
+            >
+              <span>{updateInstalling ? 'Updating…' : 'Update & Restart'}</span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn icon-btn--xs"
+              aria-label="Dismiss update notification"
+              onClick={() => setUpdateBannerDismissed(true)}
+            >
+              <X size={11} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {workspaceView === 'rack' && (
         <div className="studio-workspace">
@@ -685,6 +867,14 @@ export function App() {
         engineStatus={engineStatus}
         outputDeviceName={outputDeviceName}
         isTauri={isTauri}
+        updateState={{
+          checking: updateChecking,
+          installing: updateInstalling,
+          progressPct: updateProgressPct,
+          result: updateResult,
+        }}
+        onCheckForUpdates={() => void handleCheckForUpdates()}
+        onInstallUpdate={() => void handleInstallUpdate()}
         onClose={() => setInfoDialogOpen(false)}
       />
     </main>

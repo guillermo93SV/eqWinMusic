@@ -281,6 +281,8 @@ mod tests {
                 device_id: None,
                 epicenter: None,
                 input_leveler: None,
+                auto_loudness: None,
+                stereo_stage: None,
                 limiter_enabled: None,
                 balance: None,
             })

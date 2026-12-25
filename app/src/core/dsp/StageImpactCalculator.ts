@@ -27,6 +27,7 @@ const STAGE_ACCENTS: Record<SignalStageId, RackAccent> = {
   leveler: 'steel',
   epicenter: 'orange',
   eq: 'brass',
+  stereo: 'rose',
   output: 'sage',
 };
 
@@ -70,6 +71,15 @@ export class StageImpactCalculator {
         return this.computeEpicenterImpact(params, frequencies, netCurve, peakNetDb, overdriveDb);
       case 'eq':
         return this.computeEqImpact(params, frequencies, netCurve, peakNetDb, overdriveDb);
+      case 'stereo':
+        return {
+          netCurve,
+          preStageCurve: null,
+          stageDeltaLabel: 'STEREO STAGE',
+          stageAccent: 'rose',
+          peakNetDb,
+          overdriveDb,
+        };
       case 'output':
         return this.computeOutputImpact(params, frequencies, netCurve, peakNetDb, overdriveDb);
     }

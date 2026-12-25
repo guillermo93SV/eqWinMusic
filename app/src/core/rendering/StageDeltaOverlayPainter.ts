@@ -31,6 +31,13 @@ const PALETTES: Record<RackAccent, StagePalette> = {
     pillBorder: 'rgba(217, 164, 65, 0.75)',
     pillText: '#F4E4C1',
   },
+  rose: {
+    fill: 'rgba(201, 123, 132, 0.15)',
+    ghostStroke: 'rgba(232, 173, 180, 0.68)',
+    pillBg: 'rgba(50, 31, 34, 0.90)',
+    pillBorder: 'rgba(201, 123, 132, 0.75)',
+    pillText: '#F2D9DC',
+  },
   sage: {
     fill: 'rgba(78, 168, 118, 0.15)',
     ghostStroke: 'rgba(137, 204, 166, 0.68)',

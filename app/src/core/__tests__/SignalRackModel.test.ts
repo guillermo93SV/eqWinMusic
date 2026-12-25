@@ -23,12 +23,13 @@ function createEngineStatus(patch?: Partial<EngineStatusDto>): EngineStatusDto {
 }
 
 describe('SignalRackModel', () => {
-  it('builds the streamlined 3-stage DSP rack (IN -> Leveler -> Epicenter -> EQ) without redundant OUT cards', () => {
+  it('builds the 4-stage DSP rack (IN -> Leveler -> Epicenter -> EQ -> Stereo Stage) cleanly', () => {
     const profile = EqProfileModel.createDefault('advanced')
       .withInputLeveler({ enabled: true, targetDbfs: -14, maxBoostDb: 9, speed: 'normal' })
       .withEpicenter({ enabled: true, intensity: 52, sweepHz: 56, pfmSubsonicHz: 26 })
       .updateBand('iso-0-32', (b) => b.withGain(6))
-      .setAuxPassFilter('low', { enabled: true, gainDb: 3.0, frequencyHz: 100 });
+      .setAuxPassFilter('low', { enabled: true, gainDb: 3.0, frequencyHz: 100 })
+      .withStereoStage({ enabled: true, width: 1.15, monoBassHz: 100, crossfeed: 0.25 });
 
     const snap = SignalRackModel.buildSnapshot({
       profile,
@@ -37,16 +38,17 @@ describe('SignalRackModel', () => {
       eqPeakBoostDb: 8.0,
     });
 
-    expect(snap.nodes.map((n) => n.id)).toEqual(['in', 'leveler', 'epicenter', 'eq']);
-    expect(snap.modules.map((m) => m.id)).toEqual(['leveler', 'epicenter', 'eq']);
-    expect(snap.cables).toHaveLength(3);
+    expect(snap.nodes.map((n) => n.id)).toEqual(['in', 'leveler', 'epicenter', 'eq', 'stereo']);
+    expect(snap.modules.map((m) => m.id)).toEqual(['leveler', 'epicenter', 'eq', 'stereo']);
+    expect(snap.cables).toHaveLength(4);
     expect(snap.cables.map((c) => c.id)).toEqual([
       'in->leveler',
       'leveler->epicenter',
       'epicenter->eq',
+      'eq->stereo',
     ]);
 
-    const [leveler, epicenter, eq] = snap.modules;
+    const [leveler, epicenter, eq, stereo] = snap.modules;
     expect(leveler.bypassed).toBe(false);
     expect(leveler.readout).toBe('+2.8 dB');
 
@@ -58,12 +60,18 @@ describe('SignalRackModel', () => {
     expect(eq.subtitle).toBe('10-Band');
     expect(eq.readout).toBe('Peak +8.0 dB');
     expect(eq.secondaryReadout).toContain('LS +3.0');
+
+    expect(stereo.bypassed).toBe(false);
+    expect(stereo.accent).toBe('rose');
+    expect(stereo.readout).toBe('115% · Mono <100 Hz');
+    expect(stereo.secondaryReadout).toBe('Crossfeed 25%');
   });
 
   it('marks bypassed modules and bypass cables cleanly when individual stages are OFF', () => {
     const profile = EqProfileModel.createDefault('basic')
       .withInputLeveler({ enabled: false })
-      .withEpicenter({ enabled: false });
+      .withEpicenter({ enabled: false })
+      .withStereoStage({ enabled: false });
 
     const snap = SignalRackModel.buildSnapshot({
       profile,
@@ -72,7 +80,7 @@ describe('SignalRackModel', () => {
       eqPeakBoostDb: 0,
     });
 
-    const [leveler, epicenter, eq] = snap.modules;
+    const [leveler, epicenter, eq, stereo] = snap.modules;
     expect(leveler.bypassed).toBe(true);
     expect(leveler.readout).toBe('Bypass');
     expect(epicenter.bypassed).toBe(true);
@@ -80,17 +88,22 @@ describe('SignalRackModel', () => {
     expect(eq.bypassed).toBe(false);
     expect(eq.subtitle).toBe('Basic');
     expect(eq.readout).toBe('Flat 0.0 dB');
+    expect(stereo.bypassed).toBe(true);
+    expect(stereo.readout).toBe('Bypass');
+    expect(stereo.secondaryReadout).toBe('Direct');
 
     expect(snap.cables[0].bypassed).toBe(true); // in -> leveler
     expect(snap.cables[1].bypassed).toBe(true); // leveler -> epicenter
     expect(snap.cables[2].bypassed).toBe(false); // epicenter -> eq
+    expect(snap.cables[3].bypassed).toBe(true); // eq -> stereo
   });
 
   it('marks all modules and cables bypassed under master global bypass', () => {
     const profile = EqProfileModel.createDefault('expert')
       .withBypass(true)
       .withEpicenter({ enabled: true })
-      .withInputLeveler({ enabled: true });
+      .withInputLeveler({ enabled: true })
+      .withStereoStage({ enabled: true });
 
     const snap = SignalRackModel.buildSnapshot({
       profile,

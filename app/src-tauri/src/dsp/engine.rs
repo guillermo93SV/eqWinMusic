@@ -1,21 +1,25 @@
 use crate::domain::models::DspStateDto;
+use crate::dsp::auto_loudness::AutoLoudnessStage;
 use crate::dsp::epicenter::EpicenterBassStage;
 use crate::dsp::equalizer_rack::EqualizerRack;
 use crate::dsp::input_leveler::InputLevelerStage;
 use crate::dsp::processor::AudioProcessor;
 use crate::dsp::smoother::ParameterSmoother;
 use crate::dsp::stages::{GainStage, StereoBalanceStage, TransparentBassLimiter};
+use crate::dsp::stereo_stage::StereoStage;
 
 /// Real-time OOP DSP signal chain facade (studio hardware cascade order):
 /// `[1] InputLevelerStage -> [2] EpicenterBassStage::process_synthesis -> [3] GainStage
-///  -> [4] EqualizerRack -> [5] EpicenterBassStage::process_subsonic_protection
-///  -> [6] StereoBalanceStage -> [7] TransparentBassLimiter`
+///  -> [4] EqualizerRack -> [5] AutoLoudnessStage -> [6] EpicenterBassStage::process_subsonic_protection
+///  -> [7] StereoStage -> [8] StereoBalanceStage -> [9] TransparentBassLimiter`
 /// with click-free bypass crossfade and zero allocations in `process_block`.
 pub struct RealtimeDspEngine {
     input_leveler: InputLevelerStage,
     gain_stage: GainStage,
     epicenter: EpicenterBassStage,
     eq_rack: EqualizerRack,
+    auto_loudness: AutoLoudnessStage,
+    stereo_stage: StereoStage,
     balance_stage: StereoBalanceStage,
     limiter: TransparentBassLimiter,
     wet_mix: ParameterSmoother,
@@ -36,6 +40,8 @@ impl RealtimeDspEngine {
             gain_stage: GainStage::new(),
             epicenter: EpicenterBassStage::new(),
             eq_rack: EqualizerRack::new(),
+            auto_loudness: AutoLoudnessStage::new(),
+            stereo_stage: StereoStage::new(),
             balance_stage: StereoBalanceStage::new(),
             limiter: TransparentBassLimiter::new(),
             wet_mix: ParameterSmoother::new(1.0),
@@ -50,6 +56,8 @@ impl RealtimeDspEngine {
         self.gain_stage.prepare(sample_rate, channels);
         self.epicenter.prepare(sample_rate, channels);
         self.eq_rack.prepare(sample_rate, channels);
+        self.auto_loudness.prepare(sample_rate, channels);
+        self.stereo_stage.prepare(sample_rate, channels);
         self.balance_stage.prepare(sample_rate, channels);
         self.limiter.prepare(sample_rate, channels);
         self.wet_mix.configure(sample_rate, 8.0);
@@ -63,6 +71,8 @@ impl RealtimeDspEngine {
         self.gain_stage.reset();
         self.epicenter.reset();
         self.eq_rack.reset();
+        self.auto_loudness.reset();
+        self.stereo_stage.reset();
         self.balance_stage.reset();
         self.limiter.reset();
         self.wet_mix.snap_to(if self.bypass { 0.0 } else { 1.0 });
@@ -77,10 +87,17 @@ impl RealtimeDspEngine {
         self.gain_stage.set_gain_db(safe.preamp_db as f64);
         self.epicenter.configure(&safe.epicenter);
         self.eq_rack.configure_bands(&safe.bands);
+        self.auto_loudness.configure(&safe.auto_loudness);
+        self.stereo_stage.configure(&safe.stereo_stage);
         self.balance_stage.set_balance(safe.balance as f64);
         self.limiter.set_enabled(safe.limiter_enabled);
         self.limiter
             .set_ceiling_db((safe.limiter_ceiling_db as f64).min(-0.2));
+    }
+
+    /// Feeds the live Windows master volume (`0.0..=1.0`) into the Fletcher-Munson Auto-Loudness stage.
+    pub fn update_master_volume(&mut self, volume: f32) {
+        self.auto_loudness.set_master_volume(volume as f64);
     }
 
     /// Processes an interleaved float32 audio block in-place with zero heap allocations.
@@ -115,13 +132,19 @@ impl RealtimeDspEngine {
         self.gain_stage.process_block(interleaved, frames, channels);
         // [4] EqualizerRack (10-Band / Basic / Expert + Shelves) sculpts Epicenter's sub-bass
         self.eq_rack.process_block(interleaved, frames, channels);
-        // [5] Post-EQ 24 dB/oct PFM subsonic HighPass protects compact subwoofers
+        // [5] Fletcher-Munson Auto-Loudness equal-loudness contour
+        self.auto_loudness
+            .process_block(interleaved, frames, channels);
+        // [6] Post-EQ 24 dB/oct PFM subsonic HighPass protects compact subwoofers
         self.epicenter
             .process_subsonic_protection(interleaved, frames, channels);
-        // [6] Stereo L/R Balance
+        // [7] Stereo Stage (Mono Bass + Mid/Side Width + Headphone Crossfeed)
+        self.stereo_stage
+            .process_block(interleaved, frames, channels);
+        // [8] Stereo L/R Balance
         self.balance_stage
             .process_block(interleaved, frames, channels);
-        // [7] Transparent True-Peak Bass Limiter
+        // [9] Transparent True-Peak Bass Limiter
         self.limiter.process_block(interleaved, frames, channels);
 
         if can_crossfade {
@@ -164,7 +187,8 @@ mod tests {
 
     use super::*;
     use crate::domain::models::{
-        ChannelMask, EpicenterDto, EqBandDto, EqMode, FilterType, InputLevelerDto,
+        AutoLoudnessDto, ChannelMask, EpicenterDto, EqBandDto, EqMode, FilterType,
+        InputLevelerDto, StereoStageDto,
     };
     use crate::dsp::resampler::LinearResampler;
 
@@ -209,6 +233,8 @@ mod tests {
             }],
             epicenter: EpicenterDto::default(),
             input_leveler: InputLevelerDto::default(),
+            auto_loudness: AutoLoudnessDto::default(),
+            stereo_stage: StereoStageDto::default(),
         };
         engine.apply_state(&state);
 
@@ -247,6 +273,8 @@ mod tests {
             bands: vec![],
             epicenter: EpicenterDto::default(),
             input_leveler: InputLevelerDto::default(),
+            auto_loudness: AutoLoudnessDto::default(),
+            stereo_stage: StereoStageDto::default(),
         };
         engine.apply_state(&state);
 

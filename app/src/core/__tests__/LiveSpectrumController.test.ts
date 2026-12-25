@@ -23,6 +23,7 @@ function createControlledGateway() {
     startPassthroughEngine: (cap, ren) => base.startPassthroughEngine(cap, ren),
     stopPassthroughEngine: () => base.stopPassthroughEngine(),
     selectOutputDevice: (deviceId) => base.selectOutputDevice(deviceId),
+    setLowLatencyMode: (enabled) => base.setLowLatencyMode(enabled),
     getAutostartEnabled: () => base.getAutostartEnabled(),
     setAutostartEnabled: (enabled) => base.setAutostartEnabled(enabled),
     getSpectrumFrame: async () => ({

@@ -1,8 +1,10 @@
 import { FrequencyResponseCalculator } from '../dsp/FrequencyResponseCalculator';
 import { AudioMath } from './AudioMath';
+import { AutoLoudnessModel } from './AutoLoudnessModel';
 import { EpicenterModel } from './EpicenterModel';
 import { EqBandModel } from './EqBandModel';
 import { InputLevelerModel } from './InputLevelerModel';
+import { StereoStageModel } from './StereoStageModel';
 import {
   ADVANCED_ISO_FREQUENCIES,
   ADVANCED_ISO_SPECS,
@@ -19,6 +21,7 @@ import {
   type AuxPassFilterKind,
 } from './EqModeTemplates';
 import type {
+  AutoLoudnessDto,
   DspStateDto,
   EpicenterDto,
   EqBandDto,
@@ -26,6 +29,7 @@ import type {
   FilterType,
   InputLevelerDto,
   PresetDto,
+  StereoStageDto,
 } from './AudioTypes';
 
 export interface AuxPassFilterPatch {
@@ -61,6 +65,8 @@ export class EqProfileModel {
   readonly bands: readonly EqBandModel[];
   readonly epicenter: EpicenterDto;
   readonly inputLeveler: InputLevelerDto;
+  readonly autoLoudness: AutoLoudnessDto;
+  readonly stereoStage: StereoStageDto;
 
   constructor(dto: DspStateDto) {
     this.bypass = Boolean(dto.bypass);
@@ -78,6 +84,8 @@ export class EqProfileModel {
       .map((band) => EqBandModel.fromDto(band));
     this.epicenter = EpicenterModel.normalize(dto.epicenter);
     this.inputLeveler = InputLevelerModel.normalize(dto.inputLeveler);
+    this.autoLoudness = AutoLoudnessModel.normalize(dto.autoLoudness);
+    this.stereoStage = StereoStageModel.normalize(dto.stereoStage);
   }
 
   static createDefault(mode: EqMode = 'advanced'): EqProfileModel {
@@ -91,6 +99,8 @@ export class EqProfileModel {
       bands: createDefaultBandsForMode(mode).map((b) => b.toDto()),
       epicenter: EpicenterModel.normalize(),
       inputLeveler: InputLevelerModel.normalize(),
+      autoLoudness: AutoLoudnessModel.normalize(),
+      stereoStage: StereoStageModel.normalize(),
     });
   }
 
@@ -149,6 +159,20 @@ export class EqProfileModel {
     return new EqProfileModel({
       ...this.toDto(),
       inputLeveler: InputLevelerModel.patch(this.inputLeveler, patch),
+    });
+  }
+
+  withAutoLoudness(patch: Partial<AutoLoudnessDto>): EqProfileModel {
+    return new EqProfileModel({
+      ...this.toDto(),
+      autoLoudness: AutoLoudnessModel.patch(this.autoLoudness, patch),
+    });
+  }
+
+  withStereoStage(patch: Partial<StereoStageDto>): EqProfileModel {
+    return new EqProfileModel({
+      ...this.toDto(),
+      stereoStage: StereoStageModel.patch(this.stereoStage, patch),
     });
   }
 
@@ -268,6 +292,12 @@ export class EqProfileModel {
       inputLeveler: preset.inputLeveler
         ? InputLevelerModel.normalize(preset.inputLeveler)
         : this.inputLeveler,
+      autoLoudness: preset.autoLoudness
+        ? AutoLoudnessModel.normalize(preset.autoLoudness)
+        : this.autoLoudness,
+      stereoStage: preset.stereoStage
+        ? StereoStageModel.normalize(preset.stereoStage)
+        : this.stereoStage,
       limiterEnabled: preset.limiterEnabled ?? this.limiterEnabled,
       balance: preset.balance ?? this.balance,
     });
@@ -293,6 +323,8 @@ export class EqProfileModel {
       bands: this.bands.map((b) => b.toDto()),
       epicenter: { ...this.epicenter },
       inputLeveler: { ...this.inputLeveler },
+      autoLoudness: { ...this.autoLoudness },
+      stereoStage: { ...this.stereoStage },
     };
   }
 }

@@ -45,6 +45,9 @@ pub struct WasapiPassthroughEngine {
     endpoint_policy: Arc<dyn DefaultEndpointPolicy>,
     desired_dsp_state: Arc<RwLock<DspStateDto>>,
     dsp_state_version: Arc<AtomicU64>,
+    master_volume_bits: Arc<AtomicU32>,
+    low_latency_mode: Arc<AtomicBool>,
+    latency_ms_bits: Arc<AtomicU32>,
     limiter_gr_bits: Arc<AtomicU32>,
     epicenter_gr_bits: Arc<AtomicU32>,
     input_rms_dbfs_bits: Arc<AtomicU32>,
@@ -72,6 +75,9 @@ impl WasapiPassthroughEngine {
             endpoint_policy,
             desired_dsp_state: Arc::new(RwLock::new(DspStateDto::default())),
             dsp_state_version: Arc::new(AtomicU64::new(1)),
+            master_volume_bits: Arc::new(AtomicU32::new(0.8f32.to_bits())),
+            low_latency_mode: Arc::new(AtomicBool::new(false)),
+            latency_ms_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
             limiter_gr_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
             epicenter_gr_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
             input_rms_dbfs_bits: Arc::new(AtomicU32::new(DEFAULT_SILENT_DBFS.to_bits())),
@@ -117,6 +123,47 @@ impl WasapiPassthroughEngine {
         }
     }
 
+    /// Updates the live Windows master volume (`0.0..=1.0`) consumed lock-free by `AutoLoudnessStage`.
+    pub fn update_master_volume(&self, volume: f32) {
+        let safe = if volume.is_finite() {
+            volume.clamp(0.0, 1.0)
+        } else {
+            0.8
+        };
+        self.master_volume_bits
+            .store(safe.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Toggles Low-Latency Mode (6 ms WASAPI buffer / 2 ms poll vs standard 20 ms / 4 ms),
+    /// hot-restarting the active audio stream when currently running.
+    pub fn set_low_latency_mode(&self, enabled: bool) -> EqWinResult<EngineStatusDto> {
+        self.low_latency_mode.store(enabled, Ordering::Release);
+
+        let (is_active, capture_id, render_id) = self
+            .status
+            .read()
+            .map(|s| {
+                (
+                    s.active,
+                    s.capture_device_id.clone(),
+                    s.render_device_id.clone(),
+                )
+            })
+            .unwrap_or((false, None, None));
+
+        if is_active {
+            return self.start(capture_id, render_id);
+        }
+
+        if let Ok(mut guard) = self.status.write() {
+            guard.low_latency_mode = enabled;
+            guard.latency_ms = 0.0;
+        }
+        let snapshot = self.status();
+        self.emit_status(snapshot.clone());
+        Ok(snapshot)
+    }
+
     /// Returns a live snapshot of engine routing, sample rate, limiter gain reduction, idle standby, and errors.
     pub fn status(&self) -> EngineStatusDto {
         let mut dto = self
@@ -149,6 +196,19 @@ impl WasapiPassthroughEngine {
         } else {
             false
         };
+        dto.low_latency_mode = self.low_latency_mode.load(Ordering::Acquire);
+        dto.latency_ms = if dto.active {
+            let measured = f32::from_bits(self.latency_ms_bits.load(Ordering::Relaxed));
+            if measured > 0.0 {
+                measured
+            } else if dto.low_latency_mode {
+                6.0
+            } else {
+                20.0
+            }
+        } else {
+            0.0
+        };
         dto
     }
 
@@ -180,6 +240,9 @@ impl WasapiPassthroughEngine {
         let run_flag = Arc::clone(&running);
         let dsp_state = Arc::clone(&self.desired_dsp_state);
         let dsp_version = Arc::clone(&self.dsp_state_version);
+        let master_vol = Arc::clone(&self.master_volume_bits);
+        let low_latency = self.low_latency_mode.load(Ordering::Acquire);
+        let latency_bits = Arc::clone(&self.latency_ms_bits);
         let limiter_gr = Arc::clone(&self.limiter_gr_bits);
         let epicenter_gr = Arc::clone(&self.epicenter_gr_bits);
         let input_rms = Arc::clone(&self.input_rms_dbfs_bits);
@@ -194,7 +257,7 @@ impl WasapiPassthroughEngine {
         let cap_clone = capture_dev.clone();
         let ren_clone = render_dev.clone();
 
-        let (init_tx, init_rx) = mpsc::sync_channel::<EqWinResult<u32>>(1);
+        let (init_tx, init_rx) = mpsc::sync_channel::<EqWinResult<(u32, f32)>>(1);
 
         let join_handle = thread::Builder::new()
             .name("eqwin-wasapi-passthrough".to_string())
@@ -207,6 +270,9 @@ impl WasapiPassthroughEngine {
                     run_flag,
                     dsp_state,
                     dsp_version,
+                    master_vol,
+                    low_latency,
+                    latency_bits,
                     limiter_gr,
                     epicenter_gr,
                     input_rms,
@@ -228,6 +294,9 @@ impl WasapiPassthroughEngine {
                         run_flag,
                         dsp_state,
                         dsp_version,
+                        master_vol,
+                        low_latency,
+                        latency_bits,
                         limiter_gr,
                         epicenter_gr,
                         input_rms,
@@ -248,11 +317,13 @@ impl WasapiPassthroughEngine {
             })?;
 
         match init_rx.recv() {
-            Ok(Ok(sample_rate_hz)) => {
+            Ok(Ok((sample_rate_hz, latency_ms))) => {
                 if let Ok(mut phys_guard) = self.last_physical_render_id.write() {
                     *phys_guard = Some(render_dev.id.clone());
                 }
                 self.idle_standby.store(false, Ordering::Release);
+                self.latency_ms_bits
+                    .store(latency_ms.to_bits(), Ordering::Relaxed);
 
                 let active_status = EngineStatusDto {
                     active: true,
@@ -267,6 +338,8 @@ impl WasapiPassthroughEngine {
                     input_rms_dbfs: DEFAULT_SILENT_DBFS,
                     input_leveler_gain_db: 0.0,
                     idle_standby: false,
+                    low_latency_mode: low_latency,
+                    latency_ms,
                     last_error: None,
                 };
                 if let Ok(mut guard) = self.status.write() {
@@ -347,7 +420,8 @@ impl WasapiPassthroughEngine {
             let _ = self.endpoint_policy.set_default_playback_device(&phys_id);
         }
 
-        let standby = EngineStatusDto::default();
+        let mut standby = EngineStatusDto::default();
+        standby.low_latency_mode = self.low_latency_mode.load(Ordering::Acquire);
         if let Ok(mut status_guard) = self.status.write() {
             *status_guard = standby.clone();
         }
@@ -407,6 +481,8 @@ impl WasapiPassthroughEngine {
         self.input_rms_dbfs_bits
             .store(DEFAULT_SILENT_DBFS.to_bits(), Ordering::Relaxed);
         self.input_leveler_gain_bits
+            .store(0.0f32.to_bits(), Ordering::Relaxed);
+        self.latency_ms_bits
             .store(0.0f32.to_bits(), Ordering::Relaxed);
         self.idle_standby.store(false, Ordering::Release);
     }
@@ -563,6 +639,7 @@ mod win_passthrough {
         render_writer: IAudioRenderClient,
         render_fmt: StreamFormat,
         render_buffer_frames: usize,
+        latency_ms: f32,
     }
 
     impl Drop for ActiveStreams {
@@ -580,6 +657,9 @@ mod win_passthrough {
         running: Arc<AtomicBool>,
         desired_dsp_state: Arc<RwLock<DspStateDto>>,
         dsp_state_version: Arc<AtomicU64>,
+        master_volume_bits: Arc<AtomicU32>,
+        low_latency: bool,
+        latency_ms_bits: Arc<AtomicU32>,
         limiter_gr_bits: Arc<AtomicU32>,
         epicenter_gr_bits: Arc<AtomicU32>,
         input_rms_dbfs_bits: Arc<AtomicU32>,
@@ -589,7 +669,7 @@ mod win_passthrough {
         last_phys_ref: Arc<RwLock<Option<String>>>,
         emitter_ref: Arc<RwLock<Option<StatusEmitterFn>>>,
         spectrum_service: Arc<LiveSpectrumService>,
-        init_tx: mpsc::SyncSender<EqWinResult<u32>>,
+        init_tx: mpsc::SyncSender<EqWinResult<(u32, f32)>>,
     ) {
         let _com = match ComApartmentGuard::enter() {
             Ok(guard) => guard,
@@ -618,16 +698,19 @@ mod win_passthrough {
                 }
             }
 
-            let streams = match open_streams(&capture_dev.id, &active_render_dev.id) {
+            let streams = match open_streams(&capture_dev.id, &active_render_dev.id, low_latency) {
                 Ok(s) => {
                     backoff_idx = 0;
+                    latency_ms_bits.store(s.latency_ms.to_bits(), Ordering::Relaxed);
                     if let Some(tx) = init_tx.take() {
-                        let _ = tx.send(Ok(s.render_fmt.sample_rate));
+                        let _ = tx.send(Ok((s.render_fmt.sample_rate, s.latency_ms)));
                     } else {
                         publish_reconnected_status(
                             &capture_dev,
                             &active_render_dev,
                             s.render_fmt.sample_rate,
+                            low_latency,
+                            s.latency_ms,
                             &idle_standby_flag,
                             &status_ref,
                             &last_phys_ref,
@@ -643,6 +726,7 @@ mod win_passthrough {
                     }
                     mark_stream_error(
                         &status_ref,
+                        &latency_ms_bits,
                         &limiter_gr_bits,
                         &epicenter_gr_bits,
                         &input_rms_dbfs_bits,
@@ -665,6 +749,8 @@ mod win_passthrough {
                 &running,
                 &desired_dsp_state,
                 &dsp_state_version,
+                &master_volume_bits,
+                low_latency,
                 &limiter_gr_bits,
                 &epicenter_gr_bits,
                 &input_rms_dbfs_bits,
@@ -684,6 +770,7 @@ mod win_passthrough {
             if let Err(err) = stream_err {
                 mark_stream_error(
                     &status_ref,
+                    &latency_ms_bits,
                     &limiter_gr_bits,
                     &epicenter_gr_bits,
                     &input_rms_dbfs_bits,
@@ -707,6 +794,8 @@ mod win_passthrough {
         running: &AtomicBool,
         desired_dsp_state: &RwLock<DspStateDto>,
         dsp_state_version: &AtomicU64,
+        master_volume_bits: &AtomicU32,
+        low_latency: bool,
         limiter_gr_bits: &AtomicU32,
         epicenter_gr_bits: &AtomicU32,
         input_rms_dbfs_bits: &AtomicU32,
@@ -729,29 +818,41 @@ mod win_passthrough {
             local_version = dsp_state_version.load(Ordering::Acquire);
         }
 
+        let mut last_master_vol_bits = master_volume_bits.load(Ordering::Relaxed);
+        dsp_engine.update_master_volume(f32::from_bits(last_master_vol_bits));
+
         let mut resampler = CubicHermiteResampler::new(capture_sr, render_sr, render_ch);
         let mut silence_detector = IdleSilenceDetector::default_for_rate(capture_sr);
         let mut render_paused = false;
+
+        let poll_sleep_ms: u64 = if low_latency { 2 } else { 4 };
+        let wake_prefill_ms: usize = if low_latency { 4 } else { 15 };
 
         // Pre-allocated reusable buffers (zero heap allocations inside audio hot loop)
         let mut captured_interleaved = Vec::<f32>::with_capacity(4096 * render_ch);
         let mut resampled_interleaved = Vec::<f32>::with_capacity(4096 * render_ch);
         let mut mono_telemetry = Vec::<f32>::with_capacity(4096);
-        let idle_tick_frames = ((capture_sr as usize * 3) / 1000).clamp(1, 256);
+        let idle_tick_frames = ((capture_sr as usize * poll_sleep_ms as usize) / 1000).clamp(1, 256);
         let silent_tick_buf = vec![0.0f32; idle_tick_frames * render_ch];
 
-        let max_padding_frames = ((render_sr as usize * 45) / 1000)
-            .min(streams.render_buffer_frames.saturating_sub(128))
-            .max(256);
+        let max_padding_ms = if low_latency { 12 } else { 45 };
+        let max_padding_frames = ((render_sr as usize * max_padding_ms) / 1000)
+            .min(streams.render_buffer_frames.saturating_sub(if low_latency { 64 } else { 128 }))
+            .max(128);
 
         while running.load(Ordering::Acquire) {
-            // 1. Lock-free fast check for live DSP parameter updates
+            // 1. Lock-free fast check for live DSP parameter and master volume updates
             let latest_version = dsp_state_version.load(Ordering::Acquire);
             if latest_version != local_version {
                 if let Ok(state) = desired_dsp_state.try_read() {
                     dsp_engine.apply_state(&state);
                     local_version = latest_version;
                 }
+            }
+            let current_vol_bits = master_volume_bits.load(Ordering::Relaxed);
+            if current_vol_bits != last_master_vol_bits {
+                dsp_engine.update_master_volume(f32::from_bits(current_vol_bits));
+                last_master_vol_bits = current_vol_bits;
             }
 
             // 2. Drain capture packets into interleaved float32 matching render channels
@@ -783,7 +884,7 @@ mod win_passthrough {
                     );
                     render_paused = true;
                 }
-                thread::sleep(Duration::from_millis(3));
+                thread::sleep(Duration::from_millis(poll_sleep_ms));
                 continue;
             }
 
@@ -811,6 +912,7 @@ mod win_passthrough {
                 wake_from_idle_standby(
                     streams,
                     &mut dsp_engine,
+                    wake_prefill_ms,
                     idle_standby_flag,
                     status_ref,
                     emitter_ref,
@@ -920,6 +1022,7 @@ mod win_passthrough {
     fn wake_from_idle_standby(
         streams: &ActiveStreams,
         dsp_engine: &mut RealtimeDspEngine,
+        prefill_ms: usize,
         idle_standby_flag: &AtomicBool,
         status_ref: &RwLock<EngineStatusDto>,
         emitter_ref: &RwLock<Option<StatusEmitterFn>>,
@@ -929,7 +1032,7 @@ mod win_passthrough {
             &streams.render_writer,
             &streams.render_fmt,
             streams.render_buffer_frames,
-            15, // ~15 ms clean wake headroom
+            prefill_ms,
         );
         unsafe { streams.render_client.Start() }.map_err(|err| {
             EqWinError::AudioBackend(format!("Render Start after idle standby failed: {err}"))
@@ -961,10 +1064,13 @@ mod win_passthrough {
             .find(|d| !is_virtual_cable_render_name(&d.name))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn publish_reconnected_status(
         capture_dev: &CaptureDeviceDto,
         render_dev: &AudioDeviceDto,
         sample_rate_hz: u32,
+        low_latency_mode: bool,
+        latency_ms: f32,
         idle_standby_flag: &AtomicBool,
         status_ref: &RwLock<EngineStatusDto>,
         last_phys_ref: &RwLock<Option<String>>,
@@ -987,6 +1093,8 @@ mod win_passthrough {
             input_rms_dbfs: DEFAULT_SILENT_DBFS,
             input_leveler_gain_db: 0.0,
             idle_standby: false,
+            low_latency_mode,
+            latency_ms,
             last_error: None,
         };
         if let Ok(mut guard) = status_ref.write() {
@@ -1008,7 +1116,14 @@ mod win_passthrough {
         running.load(Ordering::Acquire)
     }
 
-    fn open_streams(capture_id: &str, render_id: &str) -> EqWinResult<ActiveStreams> {
+    fn open_streams(
+        capture_id: &str,
+        render_id: &str,
+        low_latency: bool,
+    ) -> EqWinResult<ActiveStreams> {
+        let buffer_hns: i64 = if low_latency { 60_000 } else { 200_000 };
+        let prefill_ms: usize = if low_latency { 4 } else { 15 };
+
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(|err| {
                 EqWinError::AudioBackend(format!("MMDeviceEnumerator failed: {err}"))
@@ -1041,7 +1156,7 @@ mod win_passthrough {
             capture_client.Initialize(
                 AUDCLNT_SHAREMODE_SHARED,
                 0,
-                250_000, // 25 ms capture buffer
+                buffer_hns,
                 0,
                 cap_fmt_ptr,
                 None,
@@ -1060,7 +1175,7 @@ mod win_passthrough {
             render_client.Initialize(
                 AUDCLNT_SHAREMODE_SHARED,
                 0,
-                600_000, // 60 ms render buffer for smooth Bluetooth A2DP playback
+                buffer_hns,
                 0,
                 ren_fmt_ptr,
                 None,
@@ -1075,6 +1190,14 @@ mod win_passthrough {
             EqWinError::AudioBackend(format!("Render GetBufferSize failed: {err}"))
         })? as usize;
 
+        let latency_ms = if render_buffer_frames > 0 && render_fmt.sample_rate > 0 {
+            (render_buffer_frames as f32 / render_fmt.sample_rate as f32) * 1000.0
+        } else if low_latency {
+            6.0
+        } else {
+            20.0
+        };
+
         let capture_reader: IAudioCaptureClient =
             unsafe { capture_client.GetService() }.map_err(|err| {
                 EqWinError::AudioBackend(format!("IAudioCaptureClient failed: {err}"))
@@ -1084,7 +1207,7 @@ mod win_passthrough {
                 EqWinError::AudioBackend(format!("IAudioRenderClient failed: {err}"))
             })?;
 
-        prefill_render_silence(&render_writer, &render_fmt, render_buffer_frames, 20);
+        prefill_render_silence(&render_writer, &render_fmt, render_buffer_frames, prefill_ms);
 
         unsafe { capture_client.Start() }.map_err(|err| {
             EqWinError::AudioBackend(format!("Capture Start failed: {err}"))
@@ -1102,6 +1225,7 @@ mod win_passthrough {
             render_writer,
             render_fmt,
             render_buffer_frames,
+            latency_ms,
         })
     }
 
@@ -1328,6 +1452,7 @@ mod win_passthrough {
     #[allow(clippy::too_many_arguments)]
     fn mark_stream_error(
         status_ref: &RwLock<EngineStatusDto>,
+        latency_ms_bits: &AtomicU32,
         limiter_gr_bits: &AtomicU32,
         epicenter_gr_bits: &AtomicU32,
         input_rms_dbfs_bits: &AtomicU32,
@@ -1336,6 +1461,7 @@ mod win_passthrough {
         emitter_ref: &RwLock<Option<StatusEmitterFn>>,
         error: String,
     ) {
+        latency_ms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
         limiter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
         epicenter_gr_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
         input_rms_dbfs_bits.store(DEFAULT_SILENT_DBFS.to_bits(), Ordering::Relaxed);
@@ -1345,6 +1471,7 @@ mod win_passthrough {
             guard.active = false;
             guard.mode = "standby".to_string();
             guard.idle_standby = false;
+            guard.latency_ms = 0.0;
             guard.epicenter_gr_db = 0.0;
             guard.input_rms_dbfs = DEFAULT_SILENT_DBFS;
             guard.input_leveler_gain_db = 0.0;
@@ -1464,5 +1591,31 @@ mod tests {
         assert!(!standby.idle_standby);
         assert_eq!(policy.last_switched().as_deref(), Some("ren-hts40r"));
         assert!(engine.is_policy_switch_suppressed());
+    }
+
+    #[test]
+    fn updates_low_latency_mode_and_master_volume_atomically() {
+        let dev_prov = Arc::new(StubDeviceProvider(vec![]));
+        let cap_prov = Arc::new(StubCaptureProvider(vec![]));
+        let spectrum = Arc::new(LiveSpectrumService::new(Arc::new(InMemoryDspBridge::new())));
+        let policy = Arc::new(MockEndpointPolicy::new());
+        let engine = WasapiPassthroughEngine::new(dev_prov, cap_prov, spectrum, policy);
+
+        assert!(!engine.status().low_latency_mode);
+        assert_eq!(engine.status().latency_ms, 0.0);
+
+        let updated = engine.set_low_latency_mode(true).unwrap();
+        assert!(updated.low_latency_mode);
+        assert!(engine.status().low_latency_mode);
+
+        engine.update_master_volume(0.25);
+        assert!(
+            (f32::from_bits(engine.master_volume_bits.load(Ordering::Relaxed)) - 0.25).abs()
+                < 1e-6
+        );
+        engine.update_master_volume(f32::NAN);
+        assert!(
+            (f32::from_bits(engine.master_volume_bits.load(Ordering::Relaxed)) - 0.8).abs() < 1e-6
+        );
     }
 }

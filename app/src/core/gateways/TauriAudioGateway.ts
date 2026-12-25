@@ -77,6 +77,10 @@ export class TauriAudioGateway implements IAudioGateway {
     return invoke<EngineStatusDto>('select_output_device', { deviceId });
   }
 
+  async setLowLatencyMode(enabled: boolean): Promise<EngineStatusDto> {
+    return invoke<EngineStatusDto>('set_low_latency_mode', { enabled });
+  }
+
   async getAutostartEnabled(): Promise<boolean> {
     return invoke<boolean>('get_autostart_enabled');
   }

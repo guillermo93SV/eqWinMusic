@@ -33,6 +33,7 @@ export interface IAudioGateway {
   ): Promise<EngineStatusDto>;
   stopPassthroughEngine(): Promise<EngineStatusDto>;
   selectOutputDevice(deviceId: string): Promise<EngineStatusDto>;
+  setLowLatencyMode(enabled: boolean): Promise<EngineStatusDto>;
   getAutostartEnabled(): Promise<boolean>;
   setAutostartEnabled(enabled: boolean): Promise<boolean>;
   getSpectrumFrame(): Promise<SpectrumFrameDto>;

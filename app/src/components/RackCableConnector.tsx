@@ -11,6 +11,7 @@ const ACCENT_HEX: Record<RackAccent, string> = {
   steel: '#5B9BD5',
   orange: '#E8622C',
   brass: '#D9A441',
+  rose: '#C97B84',
   sage: '#4EA876',
 };
 

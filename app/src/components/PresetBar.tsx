@@ -1,6 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Pencil, Plus, Save, Star, Trash2, X } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Check,
+  Download,
+  Pencil,
+  Plus,
+  Save,
+  Star,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import type { AudioDeviceDto, PresetDto } from '../core/models/AudioTypes';
+import type { CompareSlot } from '../core/services/AbCompareController';
 
 export interface PresetBarProps {
   readonly presets: readonly PresetDto[];
@@ -8,12 +20,18 @@ export interface PresetBarProps {
   readonly isModified: boolean;
   readonly currentDevice: AudioDeviceDto | null;
   readonly linkedPresetIdForDevice: string | null;
+  readonly activeCompareSlot: CompareSlot;
+  readonly compareHasDiff: boolean;
+  readonly onSwitchCompareSlot: (slot: CompareSlot) => void;
+  readonly onCopyCompareSlot: () => void;
   readonly onApplyPreset: (preset: PresetDto) => void;
   readonly onUpdatePreset: (preset: PresetDto) => void;
   readonly onSavePresetAs: (name: string) => void;
   readonly onRenamePreset: (preset: PresetDto, newName: string) => void;
   readonly onDeletePreset: (presetId: string) => void;
   readonly onToggleSuperPreset: (preset: PresetDto) => void;
+  readonly onExportCurrentPreset: () => void;
+  readonly onImportPresetFile: (content: string, fileName: string) => Promise<void>;
 }
 
 type InlineEditorMode = null | 'new' | 'rename';
@@ -32,19 +50,32 @@ export function PresetBar({
   isModified,
   currentDevice,
   linkedPresetIdForDevice,
+  activeCompareSlot,
+  compareHasDiff,
+  onSwitchCompareSlot,
+  onCopyCompareSlot,
   onApplyPreset,
   onUpdatePreset,
   onSavePresetAs,
   onRenamePreset,
   onDeletePreset,
   onToggleSuperPreset,
+  onExportCurrentPreset,
+  onImportPresetFile,
 }: PresetBarProps) {
   const [editorMode, setEditorMode] = useState<InlineEditorMode>(null);
   const [draftName, setDraftName] = useState('');
   const [justSaved, setJustSaved] = useState(false);
+  const [justCopied, setJustCopied] = useState(false);
+  const [importNotice, setImportNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
+    null,
+  );
   const [confirmDelete, setConfirmDelete] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const savedTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
 
   const userPresets = useMemo(
     () => presets.filter((p) => p.category !== 'factory'),
@@ -77,11 +108,37 @@ export function PresetBar({
 
   useEffect(() => {
     return () => {
-      if (savedTimerRef.current !== null) {
-        window.clearTimeout(savedTimerRef.current);
-      }
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
     };
   }, []);
+
+  const flashNotice = (kind: 'ok' | 'err', text: string) => {
+    setImportNotice({ kind, text });
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setImportNotice(null), 2600);
+  };
+
+  const handleCopySlot = () => {
+    onCopyCompareSlot();
+    setJustCopied(true);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setJustCopied(false), 1100);
+  };
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      await onImportPresetFile(text, file.name);
+      flashNotice('ok', 'Imported');
+    } catch (err) {
+      flashNotice('err', err instanceof Error ? err.message : 'Import failed');
+    }
+  };
 
   const flashSavedFeedback = () => {
     setJustSaved(true);
@@ -349,6 +406,89 @@ export function PresetBar({
                 <Trash2 size={11} aria-hidden="true" />
                 {confirmDelete && <span>Confirm?</span>}
               </button>
+            )}
+
+            <span className="preset-bar-divider" aria-hidden="true" />
+
+            {/* Instant A / B Compare Switch + Copy */}
+            <div className="ab-compare-group" role="group" aria-label="A/B compare slots">
+              <button
+                type="button"
+                aria-pressed={activeCompareSlot === 'A'}
+                className={`ab-slot-btn mono ${
+                  activeCompareSlot === 'A' ? 'ab-slot-btn--active' : ''
+                }`}
+                onClick={() => onSwitchCompareSlot('A')}
+              >
+                A
+              </button>
+              <button
+                type="button"
+                aria-pressed={activeCompareSlot === 'B'}
+                className={`ab-slot-btn mono ${
+                  activeCompareSlot === 'B' ? 'ab-slot-btn--active' : ''
+                }`}
+                onClick={() => onSwitchCompareSlot('B')}
+              >
+                B
+                {compareHasDiff && <span className="ab-diff-dot" aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className={`ab-copy-btn mono ${justCopied ? 'ab-copy-btn--ok' : ''}`}
+                aria-label={
+                  activeCompareSlot === 'A' ? 'Copy slot A to slot B' : 'Copy slot B to slot A'
+                }
+                onClick={handleCopySlot}
+              >
+                {justCopied ? (
+                  <Check size={10} aria-hidden="true" />
+                ) : (
+                  <>
+                    <ArrowLeftRight size={10} aria-hidden="true" />
+                    <span>{activeCompareSlot === 'A' ? 'A→B' : 'B→A'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <span className="preset-bar-divider" aria-hidden="true" />
+
+            {/* Import (.json / EqualizerAPO .txt) & Export (.json) */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,.txt"
+              className="sr-only-input"
+              aria-label="Import preset JSON or EqualizerAPO text file"
+              onChange={(e) => void handleFileChange(e)}
+            />
+            <button
+              type="button"
+              className="icon-btn icon-btn--xs"
+              aria-label="Import preset from JSON or EqualizerAPO text file"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload size={11} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="icon-btn icon-btn--xs"
+              aria-label="Export current preset to JSON file"
+              onClick={onExportCurrentPreset}
+            >
+              <Download size={11} aria-hidden="true" />
+            </button>
+
+            {importNotice && (
+              <span
+                className={`preset-import-notice mono ${
+                  importNotice.kind === 'err' ? 'preset-import-notice--err' : ''
+                }`}
+                role="status"
+              >
+                {importNotice.text}
+              </span>
             )}
           </div>
         </>

@@ -3,6 +3,7 @@ import {
   Activity,
   ChevronDown,
   ChevronRight,
+  MoveHorizontal,
   Power,
   SlidersHorizontal,
   Waves,
@@ -34,6 +35,8 @@ function renderModuleIcon(moduleId: RackModuleId) {
       return <Waves size={14} aria-hidden="true" />;
     case 'eq':
       return <SlidersHorizontal size={14} aria-hidden="true" />;
+    case 'stereo':
+      return <MoveHorizontal size={14} aria-hidden="true" />;
   }
 }
 
@@ -76,7 +79,7 @@ export function VerticalSignalRack({
             </button>
           )}
           <span className="signal-rack-chain-tag mono">
-            {snapshot.globalBypass ? 'MASTER BYPASS' : '3-STAGE RACK'}
+            {snapshot.globalBypass ? 'MASTER BYPASS' : '4-STAGE RACK'}
           </span>
         </div>
       </div>

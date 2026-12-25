@@ -156,6 +156,8 @@ export class PresetService {
       deviceId,
       epicenter: { ...profile.epicenter },
       inputLeveler: { ...profile.inputLeveler },
+      autoLoudness: { ...profile.autoLoudness },
+      stereoStage: { ...profile.stereoStage },
       limiterEnabled: profile.limiterEnabled,
       balance: profile.balance,
     };
@@ -185,10 +187,22 @@ export class PresetService {
       bands: profile.bands.map((b) => b.toDto()),
       epicenter: { ...profile.epicenter },
       inputLeveler: { ...profile.inputLeveler },
+      autoLoudness: { ...profile.autoLoudness },
+      stereoStage: { ...profile.stereoStage },
       limiterEnabled: profile.limiterEnabled,
       balance: profile.balance,
     };
     return this.gateway.savePreset(updated);
+  }
+
+  /** Saves an externally imported preset (JSON or EqualizerAPO .txt) as a user preset. */
+  async importUserPreset(imported: PresetDto): Promise<PresetDto> {
+    const clean: PresetDto = {
+      ...structuredClone(imported),
+      category: 'user',
+      deviceId: null,
+    };
+    return this.gateway.savePreset(clean);
   }
 
   /** Renames an existing user preset in place without altering its ID or DSP curve. */
@@ -257,6 +271,25 @@ export class PresetService {
         lv.speed !== pl.speed ||
         Math.abs(lv.targetDbfs - pl.targetDbfs) > 0.1 ||
         Math.abs(lv.maxBoostDb - pl.maxBoostDb) > 0.1
+      ) {
+        return true;
+      }
+    }
+    if (preset.autoLoudness) {
+      const al = profile.autoLoudness;
+      const pal = preset.autoLoudness;
+      if (al.enabled !== pal.enabled || Math.abs(al.strength - pal.strength) > 0.02) {
+        return true;
+      }
+    }
+    if (preset.stereoStage) {
+      const st = profile.stereoStage;
+      const pst = preset.stereoStage;
+      if (
+        st.enabled !== pst.enabled ||
+        Math.abs(st.width - pst.width) > 0.02 ||
+        Math.abs(st.monoBassHz - pst.monoBassHz) > 0.5 ||
+        Math.abs(st.crossfeed - pst.crossfeed) > 0.02
       ) {
         return true;
       }

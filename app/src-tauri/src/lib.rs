@@ -3,6 +3,7 @@ pub mod commands;
 pub mod controller;
 pub mod domain;
 pub mod dsp;
+pub mod hotkeys;
 pub mod ipc;
 pub mod persistence;
 pub mod presets;
@@ -22,6 +23,7 @@ use crate::audio::{
 use crate::commands::audio_commands;
 use crate::controller::EqController;
 use crate::domain::models::DspStateDto;
+use crate::hotkeys::GlobalHotkeyService;
 use crate::ipc::{DspBridge, FanoutDspBridge, SharedMemoryDspBridge};
 use crate::persistence::{
     AutoStartService, JsonSessionStore, SessionStore, WindowsAutoStartService,
@@ -132,6 +134,9 @@ pub fn run() {
             // never spawn duplicate audio engines — bring the running window to the front.
             TrayManager::show_and_focus(app);
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(services.controller)
         .manage(services.capture_provider)
         .manage(services.apo_inspector)
@@ -143,6 +148,7 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle();
             TrayManager::install(handle)?;
+            GlobalHotkeyService::register_defaults(handle, Arc::clone(&controller_for_setup));
 
             if let Some(window) = handle.get_webview_window("main") {
                 TrayManager::clamp_and_center(&window);
@@ -204,6 +210,7 @@ pub fn run() {
             audio_commands::get_engine_status,
             audio_commands::start_passthrough_engine,
             audio_commands::stop_passthrough_engine,
+            audio_commands::set_low_latency_mode,
             audio_commands::select_output_device,
             audio_commands::get_autostart_enabled,
             audio_commands::set_autostart_enabled,
@@ -244,6 +251,14 @@ mod config_regression_tests {
         assert!(
             cargo_toml.contains("tauri-plugin-single-instance"),
             "Cargo.toml must keep tauri-plugin-single-instance to prevent duplicate audio engines"
+        );
+        assert!(
+            cargo_toml.contains("tauri-plugin-updater"),
+            "Cargo.toml must keep tauri-plugin-updater for signed in-app updates"
+        );
+        assert!(
+            cargo_toml.contains("tauri-plugin-global-shortcut"),
+            "Cargo.toml must keep tauri-plugin-global-shortcut for system-wide hotkeys"
         );
     }
 
@@ -291,6 +306,8 @@ mod config_regression_tests {
             "core:window:allow-start-dragging",
             "core:window:allow-set-size",
             "core:window:allow-hide",
+            "updater:default",
+            "process:default",
         ] {
             assert!(
                 perms.contains(&required),
@@ -350,6 +367,33 @@ mod config_regression_tests {
         assert!(
             nsis_hooks.contains("vbaudio_cable64_win7.sys"),
             "NSIS VB-Cable check must include direct driver file fallback"
+        );
+
+        assert_eq!(
+            bundle["createUpdaterArtifacts"].as_bool(),
+            Some(true),
+            "bundle.createUpdaterArtifacts must be true for signed updater artifacts"
+        );
+
+        let updater = &json["plugins"]["updater"];
+        let pubkey = updater["pubkey"]
+            .as_str()
+            .expect("plugins.updater.pubkey must be configured");
+        assert!(
+            !pubkey.trim().is_empty(),
+            "plugins.updater.pubkey must not be empty"
+        );
+        let endpoints: Vec<&str> = updater["endpoints"]
+            .as_array()
+            .expect("plugins.updater.endpoints must be an array")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            endpoints.contains(
+                &"https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/latest.json"
+            ),
+            "plugins.updater.endpoints must point to GitHub Releases latest.json"
         );
     }
 }

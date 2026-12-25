@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "eqWinMusic",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.eqwinmusic.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -34,6 +34,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis", "msi"],
     "publisher": "eqWinMusic Open Source",
     "category": "Music",
@@ -54,6 +55,17 @@
       },
       "wix": {
         "language": "es-ES"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFGOTlBRjQ5OTRCMTM1NTQKUldSVU5iR1VTYStaSHdPaC81bXIwdUNGZkRENGpYTUFSNEhqTWlWcWxqdVpFYjVBT1dwUDc4Q1gK",
+      "endpoints": [
+        "https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

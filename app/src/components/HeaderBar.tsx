@@ -36,6 +36,7 @@ export interface HeaderBarProps {
   readonly onSelectDevice: (deviceId: string) => void;
   readonly onToggleEnabled: () => void;
   readonly onToggleAutostart: (enabled: boolean) => Promise<void>;
+  readonly onToggleLowLatency: (enabled: boolean) => Promise<void>;
   readonly onStartPassthrough: (
     captureDeviceId: string | null,
     renderDeviceId: string | null,
@@ -72,6 +73,7 @@ export function HeaderBar({
   onSelectDevice,
   onToggleEnabled,
   onToggleAutostart,
+  onToggleLowLatency,
   onStartPassthrough,
   onStopPassthrough,
   onHideToTray,
@@ -193,6 +195,7 @@ export function HeaderBar({
           autostartEnabled={autostartEnabled}
           isTauri={isTauri}
           onToggleAutostart={onToggleAutostart}
+          onToggleLowLatency={onToggleLowLatency}
           onStartPassthrough={onStartPassthrough}
           onStopPassthrough={onStopPassthrough}
         />

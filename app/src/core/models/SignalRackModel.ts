@@ -2,12 +2,13 @@ import { AudioMath } from './AudioMath';
 import type { EngineStatusDto, EqMode } from './AudioTypes';
 import { isAuxPassFilterBand } from './EqModeTemplates';
 import type { EqProfileModel } from './EqProfileModel';
+import { StereoStageModel } from './StereoStageModel';
 
-export type RackModuleId = 'leveler' | 'epicenter' | 'eq';
+export type RackModuleId = 'leveler' | 'epicenter' | 'eq' | 'stereo';
 export type SignalStageId = RackModuleId | 'output';
 export type RackTerminalId = 'in';
 export type RackNodeId = RackTerminalId | RackModuleId;
-export type RackAccent = 'neutral' | 'steel' | 'orange' | 'brass' | 'sage';
+export type RackAccent = 'neutral' | 'steel' | 'orange' | 'brass' | 'rose' | 'sage';
 
 export interface RackNodeState {
   readonly id: RackNodeId;
@@ -50,15 +51,16 @@ export interface SignalRackSnapshot {
 }
 
 /**
- * Pure immutable model describing the streamlined 3-stage vertical DSP signal rack:
- * IN -> Auto-Leveler -> Epicenter Bass -> EQ + Shelves (feeding Master Output & Master Limiter).
- * Computes active/bypassed states, normalized cable energy (0..1), and concise non-duplicate readouts.
+ * Pure immutable model describing the 4-stage vertical DSP signal rack:
+ * IN -> Auto-Leveler -> Epicenter Bass -> EQ + Shelves -> Stereo Stage
+ * (feeding Master Output & Master Limiter + Auto-Loudness).
  */
 export class SignalRackModel {
   static readonly MODULE_ORDER: readonly RackModuleId[] = [
     'leveler',
     'epicenter',
     'eq',
+    'stereo',
   ];
 
   static normalizeDbfsToEnergy(dbfs: number): number {
@@ -106,8 +108,9 @@ export class SignalRackModel {
       hasSignal,
     );
     const eqNode = SignalRackModel.buildEqNode(profile, eqPeakBoostDb, globalBypass, hasSignal);
+    const stereoNode = SignalRackModel.buildStereoNode(profile, globalBypass, hasSignal);
 
-    const modules: readonly RackNodeState[] = [levelerNode, epicenterNode, eqNode];
+    const modules: readonly RackNodeState[] = [levelerNode, epicenterNode, eqNode, stereoNode];
     const nodes: readonly RackNodeState[] = [inputTerminal, ...modules];
 
     const stageEnergies: readonly number[] = [
@@ -125,6 +128,9 @@ export class SignalRackModel {
       eqNode.bypassed
         ? inEnergy * 0.45
         : AudioMath.clamp(Math.max(inEnergy, outEnergy) + Math.min(0.2, eqPeakBoostDb / 36), 0, 1),
+      stereoNode.bypassed
+        ? outEnergy * 0.45
+        : AudioMath.clamp(outEnergy + Math.max(0, (profile.stereoStage.width - 1) * 0.2), 0, 1),
     ];
 
     const cables: RackCableState[] = [];
@@ -274,6 +280,31 @@ export class SignalRackModel {
       readout: bypassed ? 'Bypass' : peakStr,
       secondaryReadout:
         shelfParts.length > 0 ? shelfParts.join(' · ') : `${primaryBands.length} bands`,
+      hasActivity: !bypassed && hasSignal,
+    };
+  }
+
+  private static buildStereoNode(
+    profile: EqProfileModel,
+    globalBypass: boolean,
+    hasSignal: boolean,
+  ): RackNodeState {
+    const st = profile.stereoStage;
+    const bypassed = globalBypass || !st.enabled;
+    const widthPct = StereoStageModel.formatWidthPercent(st.width);
+    const monoPart = st.monoBassHz > 0 ? `Mono <${Math.round(st.monoBassHz)} Hz` : 'Full Stereo';
+    const xfeedPct = Math.round(st.crossfeed * 100);
+
+    return {
+      id: 'stereo',
+      label: 'Stereo Stage',
+      subtitle: 'M/S Width · Crossfeed',
+      accent: 'rose',
+      enabled: st.enabled,
+      bypassed,
+      toggleable: true,
+      readout: bypassed ? 'Bypass' : `${widthPct} · ${monoPart}`,
+      secondaryReadout: xfeedPct > 0 ? `Crossfeed ${xfeedPct}%` : 'Direct',
       hasActivity: !bypassed && hasSignal,
     };
   }

@@ -150,6 +150,8 @@ export class MockAudioGateway implements IAudioGateway {
     inputLevelerGainDb: 0,
     lastError: null,
     idleStandby: false,
+    lowLatencyMode: false,
+    latencyMs: 20.0,
   };
 
   constructor(initialPresets: PresetDto[] = []) {
@@ -264,6 +266,7 @@ export class MockAudioGateway implements IAudioGateway {
     }
 
     this.engineStatus = {
+      ...this.engineStatus,
       active: true,
       mode: 'passthrough',
       captureDeviceId: capture.id,
@@ -274,6 +277,7 @@ export class MockAudioGateway implements IAudioGateway {
       limiterGainReductionDb: 0,
       lastError: null,
       idleStandby: false,
+      latencyMs: this.engineStatus.lowLatencyMode ? 6.0 : 20.0,
     };
     const next = await this.getEngineStatus();
     this.emitEngineStatus(next);
@@ -321,6 +325,18 @@ export class MockAudioGateway implements IAudioGateway {
       renderDeviceName: target.name,
       lastError: null,
       idleStandby: false,
+    };
+    const next = await this.getEngineStatus();
+    this.emitEngineStatus(next);
+    return next;
+  }
+
+  async setLowLatencyMode(enabled: boolean): Promise<EngineStatusDto> {
+    const lowLatency = Boolean(enabled);
+    this.engineStatus = {
+      ...this.engineStatus,
+      lowLatencyMode: lowLatency,
+      latencyMs: lowLatency ? 6.0 : 20.0,
     };
     const next = await this.getEngineStatus();
     this.emitEngineStatus(next);

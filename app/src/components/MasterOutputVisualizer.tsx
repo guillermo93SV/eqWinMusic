@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   Activity,
+  Ear,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -9,7 +10,14 @@ import {
 } from 'lucide-react';
 import { OutputMeterMath } from '../core/dsp/OutputMeterMath';
 import { AudioMath } from '../core/models/AudioMath';
-import type { EpicenterDto, EqBandDto, MasterVolumeDto } from '../core/models/AudioTypes';
+import type {
+  AutoLoudnessDto,
+  EpicenterDto,
+  EqBandDto,
+  MasterVolumeDto,
+  StereoStageDto,
+} from '../core/models/AudioTypes';
+import { AutoLoudnessModel } from '../core/models/AutoLoudnessModel';
 import type { SignalStageId } from '../core/models/SignalRackModel';
 import { FinalOutputPlotPainter } from '../core/rendering/FinalOutputPlotPainter';
 import type { LiveSpectrumController } from '../core/services/LiveSpectrumController';
@@ -21,6 +29,8 @@ export interface MasterOutputVisualizerProps {
   readonly suggestedPreampDb: number;
   readonly eqPeakBoostDb: number;
   readonly epicenter: EpicenterDto;
+  readonly stereoStage: StereoStageDto;
+  readonly autoLoudness: AutoLoudnessDto;
   readonly inputLevelerEnabled: boolean;
   readonly inputLevelerGainDb: number;
   readonly limiterEnabled: boolean;
@@ -40,6 +50,7 @@ export interface MasterOutputVisualizerProps {
   readonly onChangePreampDb: (preampDb: number) => void;
   readonly onToggleLimiter: () => void;
   readonly onApplyAutoPreamp: () => void;
+  readonly onChangeAutoLoudness: (patch: Partial<AutoLoudnessDto>) => void;
 }
 
 const PREAMP_MIN = -18;
@@ -58,6 +69,8 @@ export function MasterOutputVisualizer({
   suggestedPreampDb,
   eqPeakBoostDb,
   epicenter,
+  stereoStage,
+  autoLoudness,
   inputLevelerEnabled,
   inputLevelerGainDb,
   limiterEnabled,
@@ -77,6 +90,7 @@ export function MasterOutputVisualizer({
   onChangePreampDb,
   onToggleLimiter,
   onApplyAutoPreamp,
+  onChangeAutoLoudness,
 }: MasterOutputVisualizerProps) {
   const [, setReadyTick] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -213,9 +227,17 @@ export function MasterOutputVisualizer({
   const isLimitingActive = engineActive && limiterEnabled && grAbs >= 0.1;
   const formattedGr = `GR -${grAbs < 0.05 ? '0.0' : grAbs.toFixed(1)} dB`;
 
+  const loudnessBoosts = AutoLoudnessModel.computeBoostsDb(
+    !bypass && autoLoudness.enabled,
+    autoLoudness.strength,
+    masterVolume.level,
+  );
+  const loudnessPreset = AutoLoudnessModel.getStrengthPreset(autoLoudness.strength);
+  const loudnessActiveBoost = loudnessBoosts.bassDb >= 0.1;
+
   const legendItems: readonly {
     id: SignalStageId;
-    accent: 'steel' | 'orange' | 'brass' | 'sage';
+    accent: 'steel' | 'orange' | 'brass' | 'rose' | 'sage';
     active: boolean;
     text: string;
   }[] = [
@@ -240,6 +262,12 @@ export function MasterOutputVisualizer({
         : eqPeakBoostDb >= 0.15
           ? `EQ +${eqPeakBoostDb.toFixed(1)} dB`
           : 'EQ 0.0 dB',
+    },
+    {
+      id: 'stereo',
+      accent: 'rose',
+      active: !bypass && stereoStage.enabled,
+      text: stereoStage.enabled ? `ST ${Math.round(stereoStage.width * 100)}%` : 'ST OFF',
     },
     {
       id: 'output',
@@ -428,6 +456,39 @@ export function MasterOutputVisualizer({
           <span className={`gr-badge mono ${isLimitingActive ? 'gr-badge--active' : ''}`}>
             {formattedGr}
           </span>
+        </div>
+
+        <div className="master-loudness-cell">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoLoudness.enabled}
+            aria-label="Toggle Fletcher-Munson Auto-Loudness compensation"
+            className={`mini-badge-btn ${autoLoudness.enabled ? 'mini-badge-btn--active' : ''}`}
+            onClick={() => onChangeAutoLoudness({ enabled: !autoLoudness.enabled })}
+          >
+            <Ear size={11} aria-hidden="true" />
+            <span>
+              {autoLoudness.enabled && loudnessActiveBoost
+                ? `Loudness +${loudnessBoosts.bassDb.toFixed(1)} dB`
+                : 'Loudness'}
+            </span>
+          </button>
+
+          {autoLoudness.enabled && (
+            <button
+              type="button"
+              className="mini-badge-btn loudness-depth-btn mono"
+              aria-label={`Cycle auto-loudness depth, currently ${loudnessPreset.label}`}
+              onClick={() =>
+                onChangeAutoLoudness({
+                  strength: AutoLoudnessModel.cycleStrength(autoLoudness.strength),
+                })
+              }
+            >
+              {loudnessPreset.label}
+            </button>
+          )}
         </div>
 
         <div className="master-gain-cell">

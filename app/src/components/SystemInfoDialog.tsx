@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef } from 'react';
-import { AudioWaveform, Cpu, Radio, X } from 'lucide-react';
+import { AudioWaveform, Cpu, DownloadCloud, Keyboard, Radio, RefreshCw, X } from 'lucide-react';
 import type { ApoStatusDto, EngineStatusDto } from '../core/models/AudioTypes';
 import { EngineRoutingHelper } from '../core/services/EngineRoutingHelper';
+import { APP_VERSION, type UpdateCheckResult } from '../core/services/UpdateService';
 
 export interface SystemInfoDialogProps {
   readonly open: boolean;
@@ -9,6 +10,14 @@ export interface SystemInfoDialogProps {
   readonly engineStatus: EngineStatusDto | null;
   readonly outputDeviceName: string;
   readonly isTauri: boolean;
+  readonly updateState: {
+    readonly checking: boolean;
+    readonly installing: boolean;
+    readonly progressPct: number | null;
+    readonly result: UpdateCheckResult | null;
+  };
+  readonly onCheckForUpdates: () => void;
+  readonly onInstallUpdate: () => void;
   readonly onClose: () => void;
 }
 
@@ -22,9 +31,15 @@ function isPointerOutsideDialog(event: PointerEvent, dialog: HTMLDialogElement):
   );
 }
 
+const GLOBAL_HOTKEYS: readonly { readonly keys: string; readonly action: string }[] = [
+  { keys: 'Ctrl + Alt + E', action: 'Master Bypass ON/OFF' },
+  { keys: 'Ctrl + Alt + B', action: 'Toggle Epicenter Bass' },
+  { keys: 'Ctrl + Alt + W', action: 'Show / Hide Window' },
+];
+
 /**
  * Floating native HTML <dialog> modal presenting live Engine & Audio Diagnostics,
- * tucked-away Legacy APO/IPC details, and eqWinMusic Studio Credits.
+ * Global Hotkeys, Update Checker, tucked-away Legacy APO/IPC details, and Studio Credits.
  */
 export function SystemInfoDialog({
   open,
@@ -32,6 +47,9 @@ export function SystemInfoDialog({
   engineStatus,
   outputDeviceName,
   isTauri,
+  updateState,
+  onCheckForUpdates,
+  onInstallUpdate,
   onClose,
 }: SystemInfoDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -74,6 +92,8 @@ export function SystemInfoDialog({
   const sampleRateHz = engineStatus?.sampleRateHz ?? apoStatus?.sampleRateHz ?? 48000;
   const sampleRateKhz = (sampleRateHz / 1000).toFixed(1);
   const hzPerBin = (sampleRateHz / 4096).toFixed(1);
+  const lowLatency = Boolean(engineStatus?.lowLatencyMode);
+  const latencyMs = engineStatus?.latencyMs ?? (lowLatency ? 6.0 : 20.0);
 
   const engineModeLabel =
     engineStatus?.active && engineStatus.mode === 'passthrough'
@@ -94,6 +114,19 @@ export function SystemInfoDialog({
     : engineStatus?.active
       ? 'Awake · Streaming Live'
       : 'Standby';
+
+  const { checking, installing, progressPct, result } = updateState;
+  const updateStatusLabel = installing
+    ? progressPct !== null
+      ? `Downloading ${progressPct}%…`
+      : 'Downloading update…'
+    : checking
+      ? 'Checking…'
+      : result?.available && result.version
+        ? `v${result.version} ready`
+        : result?.error
+          ? 'Offline · Try again later'
+          : `Up to date (v${APP_VERSION})`;
 
   return (
     <dialog
@@ -118,7 +151,9 @@ export function SystemInfoDialog({
               <h1 id={titleId} className="info-dialog-title">
                 About &amp; Technical Diagnostics
               </h1>
-              <p className="info-dialog-sub mono">eqWinMusic v0.1.0 · Native Windows Audio Rack</p>
+              <p className="info-dialog-sub mono">
+                eqWinMusic v{APP_VERSION} · Native Windows Audio Rack
+              </p>
             </div>
           </div>
 
@@ -150,6 +185,12 @@ export function SystemInfoDialog({
               <dd>{activeRouteLabel}</dd>
             </div>
             <div className="info-kv-row">
+              <dt>Measured Latency</dt>
+              <dd>
+                ~{latencyMs.toFixed(1)} ms ({lowLatency ? 'Low-Latency' : 'Standard'})
+              </dd>
+            </div>
+            <div className="info-kv-row">
               <dt>Sample Rate</dt>
               <dd>{sampleRateKhz} kHz · 32-bit Float</dd>
             </div>
@@ -164,7 +205,53 @@ export function SystemInfoDialog({
           </dl>
         </section>
 
-        {/* Section 2: Quiet Secondary Legacy APO / IPC Technical Details */}
+        {/* Section 2: Global Hotkeys Reference */}
+        <section className="info-section" aria-label="Global Keyboard Shortcuts">
+          <div className="info-section-title">
+            <Keyboard size={12} aria-hidden="true" />
+            <span>Global Hotkeys</span>
+          </div>
+          <div className="info-hotkeys-list">
+            {GLOBAL_HOTKEYS.map((hk) => (
+              <div key={hk.keys} className="info-hotkey-row">
+                <kbd className="info-kbd mono">{hk.keys}</kbd>
+                <span>{hk.action}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Section 3: Software Updates */}
+        <div className="info-update-row">
+          <div className="info-update-copy">
+            <span className="info-update-title">Software Updates</span>
+            <span className="info-update-status mono">{updateStatusLabel}</span>
+          </div>
+
+          {result?.available && result.install ? (
+            <button
+              type="button"
+              className="mini-badge-btn mini-badge-btn--active"
+              disabled={installing}
+              onClick={onInstallUpdate}
+            >
+              <DownloadCloud size={11} aria-hidden="true" />
+              <span>{installing ? 'Installing…' : 'Update & Restart'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="mini-badge-btn"
+              disabled={checking || installing}
+              onClick={onCheckForUpdates}
+            >
+              <RefreshCw size={11} aria-hidden="true" />
+              <span>Check for Updates</span>
+            </button>
+          )}
+        </div>
+
+        {/* Section 4: Quiet Secondary Legacy APO / IPC Technical Details */}
         {apoStatus && (
           <details className="info-legacy-details">
             <summary className="info-legacy-summary">
@@ -184,10 +271,10 @@ export function SystemInfoDialog({
           </details>
         )}
 
-        {/* Section 3: Studio Credits & Signature */}
+        {/* Section 5: Studio Credits & Signature */}
         <section className="info-credits" aria-label="Studio Credits">
           <div className="info-credits-headline">
-            <strong>eqWinMusic</strong> <span className="mono">v0.1.0</span> · Native Windows
+            <strong>eqWinMusic</strong> <span className="mono">v{APP_VERSION}</span> · Native Windows
             Studio Audio Rack <span className="info-credits-license">(MIT Open Source)</span>
           </div>
           <div className="info-credits-line">

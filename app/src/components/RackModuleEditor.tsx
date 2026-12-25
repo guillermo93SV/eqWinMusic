@@ -4,6 +4,7 @@ import type {
   EqBandDto,
   EqMode,
   InputLevelerDto,
+  StereoStageDto,
 } from '../core/models/AudioTypes';
 import type { AuxPassFilterKind } from '../core/models/EqModeTemplates';
 import type { AuxPassFilterPatch } from '../core/models/EqProfileModel';
@@ -14,6 +15,7 @@ import { EpicenterPanel } from './EpicenterPanel';
 import { GraphicEqView } from './GraphicEqView';
 import { InputLevelerPanel } from './InputLevelerPanel';
 import { ParametricEqCanvas } from './ParametricEqCanvas';
+import { StereoStagePanel } from './StereoStagePanel';
 
 export interface RackModuleEditorProps {
   readonly selectedModuleId: RackModuleId;
@@ -23,6 +25,7 @@ export interface RackModuleEditorProps {
   readonly lpfBand: EqBandDto;
   readonly epicenter: EpicenterDto;
   readonly inputLeveler: InputLevelerDto;
+  readonly stereoStage: StereoStageDto;
   readonly inputRmsDbfs: number;
   readonly inputLevelerGainDb: number;
   readonly epicenterGrDb: number;
@@ -37,6 +40,7 @@ export interface RackModuleEditorProps {
   readonly onResetEq: () => void;
   readonly onChangeEpicenter: (patch: Partial<EpicenterDto>) => void;
   readonly onChangeInputLeveler: (patch: Partial<InputLevelerDto>) => void;
+  readonly onChangeStereoStage: (patch: Partial<StereoStageDto>) => void;
 }
 
 const EQ_MODE_OPTIONS: readonly { id: EqMode; label: string }[] = [
@@ -57,6 +61,7 @@ export function RackModuleEditor({
   lpfBand,
   epicenter,
   inputLeveler,
+  stereoStage,
   inputRmsDbfs,
   inputLevelerGainDb,
   epicenterGrDb,
@@ -71,6 +76,7 @@ export function RackModuleEditor({
   onResetEq,
   onChangeEpicenter,
   onChangeInputLeveler,
+  onChangeStereoStage,
 }: RackModuleEditorProps) {
   const shellClass = inline
     ? `rack-editor rack-editor--inline rack-editor--${selectedModuleId}`
@@ -171,6 +177,14 @@ export function RackModuleEditor({
           appliedGainDb={inputLevelerGainDb}
           embedded
           onChange={onChangeInputLeveler}
+        />
+      )}
+
+      {selectedModuleId === 'stereo' && (
+        <StereoStagePanel
+          stereoStage={stereoStage}
+          embedded
+          onChange={onChangeStereoStage}
         />
       )}
     </div>
