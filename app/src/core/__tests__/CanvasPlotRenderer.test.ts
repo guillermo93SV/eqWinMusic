@@ -118,7 +118,7 @@ describe('CanvasPlotRenderer', () => {
     const renderedLabels = fillText.mock.calls.map((call) => call[0]);
     expect(renderedLabels).toContain('EPICENTER 45Hz');
     expect(renderedLabels).toContain('PFM 28Hz');
-    expect(gradientStops.some((c) => c.includes('245, 158, 11'))).toBe(true);
+    expect(gradientStops.some((c) => c.includes('232, 98, 44'))).toBe(true);
   });
 
   it('scales the Epicenter visual bell height cleanly with outputCeilingDb', () => {
@@ -188,7 +188,7 @@ describe('CanvasPlotRenderer', () => {
     const renderedLabels = fillText.mock.calls.map((call) => call[0]);
     expect(renderedLabels).toContain('LOW +4.0dB');
     expect(renderedLabels).toContain('HIGH +3.5dB');
-    expect(gradientStops.some((c) => c.includes('56, 189, 248'))).toBe(true);
-    expect(gradientStops.some((c) => c.includes('167, 139, 250'))).toBe(true);
+    expect(gradientStops.some((c) => c.includes('91, 155, 213'))).toBe(true);
+    expect(gradientStops.some((c) => c.includes('201, 123, 132'))).toBe(true);
   });
 });

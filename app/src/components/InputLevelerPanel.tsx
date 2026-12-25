@@ -112,7 +112,7 @@ export function InputLevelerPanel({
             role="switch"
             aria-checked={inputLeveler.enabled}
             aria-label="Toggle Input Auto-Leveler"
-            className={`mini-badge-btn ${inputLeveler.enabled ? 'mini-badge-btn--sky' : ''}`}
+            className={`mini-badge-btn ${inputLeveler.enabled ? 'mini-badge-btn--steel' : ''}`}
             onClick={handleTogglePower}
           >
             {inputLeveler.enabled ? 'ON' : 'OFF'}

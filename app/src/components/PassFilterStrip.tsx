@@ -191,7 +191,7 @@ export function PassFilterStrip({
                       spec.band.enabled
                         ? spec.kind === 'low'
                           ? 'eq-range--master'
-                          : 'eq-range--violet'
+                          : 'eq-range--rose'
                         : 'eq-range--muted'
                     }`}
                     style={{ '--slider-progress': `${gainNorm * 100}%` } as CSSProperties}

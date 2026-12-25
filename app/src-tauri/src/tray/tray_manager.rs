@@ -94,7 +94,7 @@ impl TrayManager {
         let (raw_w, raw_h) = window
             .outer_size()
             .map(|sz| (sz.width as i32, sz.height as i32))
-            .unwrap_or(((1080.0 * scale) as i32, (760.0 * scale) as i32));
+            .unwrap_or(((1120.0 * scale) as i32, (860.0 * scale) as i32));
 
         let win_w = raw_w.min(max_avail_w);
         let win_h = raw_h.min(max_avail_h);

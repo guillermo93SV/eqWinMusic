@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Info } from 'lucide-react';
 import { AppMixerView } from './components/AppMixerView';
 import { HeaderBar, type WorkspaceView } from './components/HeaderBar';
 import { MasterOutputVisualizer } from './components/MasterOutputVisualizer';
-import { PresetsAutoEqView } from './components/PresetsAutoEqView';
+import { PresetBar } from './components/PresetBar';
 import { RackModuleEditor } from './components/RackModuleEditor';
+import { SystemInfoDialog } from './components/SystemInfoDialog';
 import { VerticalSignalRack } from './components/VerticalSignalRack';
 import { FrequencyResponseCalculator } from './core/dsp/FrequencyResponseCalculator';
 import { OutputMeterMath } from './core/dsp/OutputMeterMath';
@@ -12,7 +14,6 @@ import type {
   ApoStatusDto,
   AppSessionDto,
   AudioDeviceDto,
-  AutoEqProfileEntry,
   CaptureDeviceDto,
   EngineStatusDto,
   EqBandDto,
@@ -23,7 +24,6 @@ import type {
 import { isAuxPassFilterBand } from './core/models/EqModeTemplates';
 import { EqProfileModel } from './core/models/EqProfileModel';
 import { SignalRackModel, type RackModuleId } from './core/models/SignalRackModel';
-import { AutoEqCatalogService } from './core/services/AutoEqCatalogService';
 import { EngineRoutingHelper } from './core/services/EngineRoutingHelper';
 import { LiveSpectrumController } from './core/services/LiveSpectrumController';
 import { PresetService } from './core/services/PresetService';
@@ -33,11 +33,7 @@ const NARROW_MEDIA_QUERY = '(max-width: 839px)';
 export function App() {
   const isTauri = AudioGatewayFactory.isTauriRuntime();
   const gateway = useMemo(() => AudioGatewayFactory.create(), []);
-  const autoEqService = useMemo(() => new AutoEqCatalogService(), []);
-  const presetService = useMemo(
-    () => new PresetService(gateway, autoEqService),
-    [gateway, autoEqService],
-  );
+  const presetService = useMemo(() => new PresetService(gateway), [gateway]);
   const calculator = useMemo(() => new FrequencyResponseCalculator(), []);
   const spectrumController = useMemo(
     () =>
@@ -66,6 +62,7 @@ export function App() {
   const [hoveredModuleId, setHoveredModuleId] = useState<RackModuleId | null>(null);
   const [linkedPresetIdForDevice, setLinkedPresetIdForDevice] = useState<string | null>(null);
   const [clipLatched, setClipLatched] = useState(false);
+  const [infoDialogOpen, setInfoDialogOpen] = useState(false);
   const [outputPeakDbfs, setOutputPeakDbfs] = useState<number>(-60);
   const [isNarrowLayout, setIsNarrowLayout] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia(NARROW_MEDIA_QUERY).matches : false,
@@ -90,7 +87,6 @@ export function App() {
     [gateway],
   );
 
-  // Sync narrow vertical rack accordion mode with window width (< 840px)
   useEffect(() => {
     const mq = window.matchMedia(NARROW_MEDIA_QUERY);
     const onChange = (event: MediaQueryListEvent) => setIsNarrowLayout(event.matches);
@@ -222,7 +218,7 @@ export function App() {
     };
   }, [gateway, presetService, spectrumController]);
 
-  // Low-rate (6 Hz) output peak sampling for VerticalSignalRack OUT terminal & cable glow
+  // Low-rate (6 Hz) output peak sampling for VerticalSignalRack OUT terminal & cable energy
   useEffect(() => {
     const timer = window.setInterval(() => {
       const snap = spectrumController.getSnapshot();
@@ -348,7 +344,6 @@ export function App() {
       return;
     }
 
-    // Non-destructive EQ + Shelves toggle: remember enabled band IDs before disabling
     const anyEnabled = profile.bands.some((b) => b.enabled);
     if (anyEnabled) {
       rememberedEqBandIdsRef.current = new Set(
@@ -360,9 +355,7 @@ export function App() {
       const restoreIds = rememberedEqBandIdsRef.current;
       const restoredBands = profile.bands.map((b) => {
         const dto = b.toDto();
-        const shouldEnable = restoreIds
-          ? restoreIds.has(b.id)
-          : !isAuxPassFilterBand(dto);
+        const shouldEnable = restoreIds ? restoreIds.has(b.id) : !isAuxPassFilterBand(dto);
         return b.withEnabled(shouldEnable).toDto();
       });
       commitProfile(EqProfileModel.fromDto({ ...profile.toDto(), bands: restoredBands }));
@@ -386,8 +379,6 @@ export function App() {
   const handleApplyPreset = (preset: PresetDto) => {
     const next = profile.applyPreset(preset);
     commitProfile(next);
-    setSelectedModuleId('eq');
-    setWorkspaceView('rack');
   };
 
   const handleSavePreset = async (name: string) => {
@@ -416,13 +407,6 @@ export function App() {
     setPresets(await presetService.listAllPresets());
   };
 
-  const handleApplyAutoEq = async (entry: AutoEqProfileEntry) => {
-    const autoPreset = presetService.createAutoEqPreset(entry);
-    commitProfile(profile.applyPreset(autoPreset));
-    setSelectedModuleId('eq');
-    setWorkspaceView('rack');
-  };
-
   const bandDtos = useMemo(() => profile.bands.map((b) => b.toDto()), [profile.bands]);
   const hpfBand = useMemo(() => profile.getAuxPassFilter('low').toDto(), [profile]);
   const lpfBand = useMemo(() => profile.getAuxPassFilter('high').toDto(), [profile]);
@@ -430,6 +414,7 @@ export function App() {
     () => profile.calculateAutoPreampDb(calculator),
     [profile, calculator],
   );
+  const eqPeakBoostDb = Math.abs(suggestedPreampDb);
   const headerDevices = useMemo(
     () => EngineRoutingHelper.getHeaderOutputDevices(devices),
     [devices],
@@ -440,6 +425,8 @@ export function App() {
     selectedDeviceId,
   );
   const currentDevice = headerDevices.find((d) => d.id === resolvedDeviceId) ?? null;
+  const outputDeviceName =
+    currentDevice?.name ?? engineStatus?.renderDeviceName ?? 'System Output';
 
   const rackSnapshot = useMemo(
     () =>
@@ -447,23 +434,60 @@ export function App() {
         profile,
         engineStatus,
         masterVolume,
-        outputDeviceName: currentDevice?.name ?? engineStatus?.renderDeviceName ?? 'System Output',
+        outputDeviceName,
         outputPeakDbfs,
-        eqPeakBoostDb: Math.abs(suggestedPreampDb),
+        eqPeakBoostDb,
         clipLatched,
       }),
     [
       profile,
       engineStatus,
       masterVolume,
-      currentDevice?.name,
+      outputDeviceName,
       outputPeakDbfs,
-      suggestedPreampDb,
+      eqPeakBoostDb,
       clipLatched,
     ],
   );
 
   const highlightedStage: RackModuleId | null = hoveredModuleId ?? selectedModuleId;
+
+  const presetStrip = (
+    <PresetBar
+      presets={presets}
+      activePresetId={profile.activePresetId}
+      currentDevice={currentDevice}
+      linkedPresetIdForDevice={linkedPresetIdForDevice}
+      onApplyPreset={handleApplyPreset}
+      onSavePreset={(name) => void handleSavePreset(name)}
+      onDeletePreset={(id) => void handleDeletePreset(id)}
+      onToggleSuperPreset={(p) => void handleToggleSuperPreset(p)}
+    />
+  );
+
+  const masterVisualizer = (
+    <MasterOutputVisualizer
+      spectrumController={spectrumController}
+      bands={bandDtos}
+      preampDb={profile.preampDb}
+      eqPeakBoostDb={eqPeakBoostDb}
+      epicenter={profile.epicenter}
+      inputLevelerEnabled={profile.inputLeveler.enabled}
+      inputLevelerGainDb={engineStatus?.inputLevelerGainDb ?? 0}
+      limiterEnabled={profile.limiterEnabled}
+      limiterGainReductionDb={engineStatus?.limiterGainReductionDb ?? 0}
+      bypass={profile.bypass}
+      highlightedStage={highlightedStage}
+      masterVolume={masterVolume}
+      balance={profile.balance}
+      clipLatched={clipLatched}
+      onTripClip={() => setClipLatched(true)}
+      onResetClip={() => setClipLatched(false)}
+      onChangeMasterVolume={handleMasterVolumeChange}
+      onToggleMasterMute={handleMasterMuteToggle}
+      onChangeBalance={(bal) => commitProfile(profile.withBalance(bal))}
+    />
+  );
 
   const renderModuleEditor = (moduleId: RackModuleId, inline: boolean) => (
     <RackModuleEditor
@@ -529,29 +553,8 @@ export function App() {
         <div className="studio-workspace">
           {isNarrowLayout ? (
             <div className="studio-narrow-stack scroll-area">
-              <div className="studio-narrow-viz">
-                <MasterOutputVisualizer
-                  spectrumController={spectrumController}
-                  bands={bandDtos}
-                  preampDb={profile.preampDb}
-                  epicenter={profile.epicenter}
-                  inputLevelerEnabled={profile.inputLeveler.enabled}
-                  inputLevelerGainDb={engineStatus?.inputLevelerGainDb ?? 0}
-                  limiterEnabled={profile.limiterEnabled}
-                  limiterGainReductionDb={engineStatus?.limiterGainReductionDb ?? 0}
-                  bypass={profile.bypass}
-                  highlightedStage={highlightedStage}
-                  masterVolume={masterVolume}
-                  balance={profile.balance}
-                  clipLatched={clipLatched}
-                  onTripClip={() => setClipLatched(true)}
-                  onResetClip={() => setClipLatched(false)}
-                  onChangeMasterVolume={handleMasterVolumeChange}
-                  onToggleMasterMute={handleMasterMuteToggle}
-                  onChangeBalance={(bal) => commitProfile(profile.withBalance(bal))}
-                />
-              </div>
-
+              {presetStrip}
+              <div className="studio-narrow-viz">{masterVisualizer}</div>
               <VerticalSignalRack
                 snapshot={rackSnapshot}
                 selectedModuleId={selectedModuleId}
@@ -573,28 +576,9 @@ export function App() {
                 onToggleModule={handleToggleRackModule}
               />
 
-              <div className="studio-right-column scroll-area">
-                <MasterOutputVisualizer
-                  spectrumController={spectrumController}
-                  bands={bandDtos}
-                  preampDb={profile.preampDb}
-                  epicenter={profile.epicenter}
-                  inputLevelerEnabled={profile.inputLeveler.enabled}
-                  inputLevelerGainDb={engineStatus?.inputLevelerGainDb ?? 0}
-                  limiterEnabled={profile.limiterEnabled}
-                  limiterGainReductionDb={engineStatus?.limiterGainReductionDb ?? 0}
-                  bypass={profile.bypass}
-                  highlightedStage={highlightedStage}
-                  masterVolume={masterVolume}
-                  balance={profile.balance}
-                  clipLatched={clipLatched}
-                  onTripClip={() => setClipLatched(true)}
-                  onResetClip={() => setClipLatched(false)}
-                  onChangeMasterVolume={handleMasterVolumeChange}
-                  onToggleMasterMute={handleMasterMuteToggle}
-                  onChangeBalance={(bal) => commitProfile(profile.withBalance(bal))}
-                />
-
+              <div className="studio-right-column">
+                {presetStrip}
+                {masterVisualizer}
                 {renderModuleEditor(selectedModuleId, false)}
               </div>
             </div>
@@ -612,23 +596,6 @@ export function App() {
         </div>
       )}
 
-      {workspaceView === 'presets' && (
-        <div className="studio-secondary-workspace scroll-area">
-          <PresetsAutoEqView
-            presets={presets}
-            activePresetId={profile.activePresetId}
-            currentDevice={currentDevice}
-            linkedPresetIdForDevice={linkedPresetIdForDevice}
-            autoEqService={autoEqService}
-            onApplyPreset={handleApplyPreset}
-            onSavePreset={(name) => void handleSavePreset(name)}
-            onDeletePreset={(id) => void handleDeletePreset(id)}
-            onToggleSuperPreset={(p) => void handleToggleSuperPreset(p)}
-            onApplyAutoEq={(entry) => void handleApplyAutoEq(entry)}
-          />
-        </div>
-      )}
-
       <footer className="footer-bar mono">
         <span>
           {engineStatus?.active && engineStatus.idleStandby
@@ -641,11 +608,32 @@ export function App() {
                   ? 'WASAPI Loopback Telemetry'
                   : 'Preview Mode (Mock Gateway)'}
         </span>
-        <span>
-          {((engineStatus?.sampleRateHz ?? apoStatus?.sampleRateHz ?? 48000) / 1000).toFixed(0)} kHz
-          · 32-bit Float
-        </span>
+
+        <div className="footer-right">
+          <span>
+            {((engineStatus?.sampleRateHz ?? apoStatus?.sampleRateHz ?? 48000) / 1000).toFixed(0)}{' '}
+            kHz · 32-bit Float
+          </span>
+          <button
+            type="button"
+            className="footer-info-btn"
+            aria-label="Open about and technical diagnostics"
+            onClick={() => setInfoDialogOpen(true)}
+          >
+            <Info size={12} aria-hidden="true" />
+            <span>Info</span>
+          </button>
+        </div>
       </footer>
+
+      <SystemInfoDialog
+        open={infoDialogOpen}
+        apoStatus={apoStatus}
+        engineStatus={engineStatus}
+        outputDeviceName={outputDeviceName}
+        isTauri={isTauri}
+        onClose={() => setInfoDialogOpen(false)}
+      />
     </main>
   );
 }

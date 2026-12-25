@@ -261,8 +261,8 @@ mod config_regression_tests {
             Some("Dark"),
             "Native Windows titlebar must use Dark theme"
         );
-        assert!(main_window["width"].as_u64().unwrap_or(0) >= 960);
-        assert!(main_window["height"].as_u64().unwrap_or(0) >= 700);
+        assert!(main_window["width"].as_u64().unwrap_or(0) >= 1080);
+        assert!(main_window["height"].as_u64().unwrap_or(0) >= 820);
         assert!(main_window["minWidth"].as_u64().unwrap_or(0) >= 460);
         assert!(main_window["minHeight"].as_u64().unwrap_or(0) >= 580);
     }

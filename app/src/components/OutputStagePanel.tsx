@@ -112,7 +112,7 @@ export function OutputStagePanel({
               {showAutoHeadroom && (
                 <button
                   type="button"
-                  className="mini-badge-btn mini-badge-btn--violet"
+                  className="mini-badge-btn mini-badge-btn--sage"
                   onClick={onApplyAutoPreamp}
                 >
                   <Sparkles size={11} aria-hidden="true" />
@@ -138,7 +138,7 @@ export function OutputStagePanel({
               value={clampedPreamp}
               aria-label="Output gain dB"
               aria-valuetext={AudioMath.formatDb(preampDb)}
-              className={`eq-range ${isBoosting ? 'eq-range--boost' : 'eq-range--violet'}`}
+              className={`eq-range ${isBoosting ? 'eq-range--boost' : 'eq-range--sage'}`}
               style={{ '--slider-progress': preampProgress } as CSSProperties}
               onChange={(e) => onChangePreampDb(Number(e.target.value))}
               onDoubleClick={() => onChangePreampDb(0)}
@@ -162,7 +162,7 @@ export function OutputStagePanel({
               limiterEnabled
                 ? isLimitingActive
                   ? 'mini-badge-btn--amber'
-                  : 'mini-badge-btn--violet'
+                  : 'mini-badge-btn--sage'
                 : ''
             }`}
             onClick={onToggleLimiter}
@@ -208,7 +208,7 @@ export function OutputStagePanel({
             value={epicenter.pfmSubsonicHz}
             aria-label="PFM subsonic cutoff frequency"
             aria-valuetext={`${Math.round(epicenter.pfmSubsonicHz)} Hz`}
-            className={`eq-range ${epicenter.enabled ? 'eq-range--violet' : 'eq-range--muted'}`}
+            className={`eq-range ${epicenter.enabled ? 'eq-range--sage' : 'eq-range--muted'}`}
             style={{ '--slider-progress': pfmPct } as CSSProperties}
             onChange={(e) => onChangePfmHz(Number(e.target.value))}
             onDoubleClick={() => onChangePfmHz(EpicenterModel.DEFAULTS.pfmSubsonicHz)}
@@ -235,7 +235,7 @@ export function OutputStagePanel({
               value={Math.round(balance * 100)}
               aria-label="Stereo balance"
               aria-valuetext={AudioMath.formatBalance(balance)}
-              className="eq-range eq-range--violet"
+              className="eq-range eq-range--sage"
               style={{ '--slider-progress': balanceProgress } as CSSProperties}
               onChange={(e) => onChangeBalance(Number(e.target.value) / 100)}
               onDoubleClick={() => onChangeBalance(0)}

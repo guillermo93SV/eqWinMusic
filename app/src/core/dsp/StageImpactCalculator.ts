@@ -24,10 +24,10 @@ export interface StageImpactResult {
 }
 
 const STAGE_ACCENTS: Record<RackModuleId, RackAccent> = {
-  leveler: 'sky',
+  leveler: 'steel',
   epicenter: 'orange',
-  eq: 'teal',
-  output: 'violet',
+  eq: 'brass',
+  output: 'sage',
 };
 
 /**
@@ -86,7 +86,7 @@ export class StageImpactCalculator {
         netCurve,
         preStageCurve: null,
         stageDeltaLabel: 'LEVELER BYPASS',
-        stageAccent: 'sky',
+        stageAccent: 'steel',
         peakNetDb,
         overdriveDb,
       };
@@ -98,7 +98,7 @@ export class StageImpactCalculator {
       netCurve,
       preStageCurve,
       stageDeltaLabel: `LEVELER ${AudioMath.formatDb(gainDb)}`,
-      stageAccent: 'sky',
+      stageAccent: 'steel',
       peakNetDb,
       overdriveDb,
     };
@@ -174,7 +174,7 @@ export class StageImpactCalculator {
       netCurve,
       preStageCurve,
       stageDeltaLabel: label,
-      stageAccent: 'teal',
+      stageAccent: 'brass',
       peakNetDb,
       overdriveDb,
     };
@@ -218,7 +218,7 @@ export class StageImpactCalculator {
       netCurve,
       preStageCurve,
       stageDeltaLabel: label,
-      stageAccent: 'violet',
+      stageAccent: 'sage',
       peakNetDb,
       overdriveDb,
     };

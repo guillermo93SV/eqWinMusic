@@ -123,8 +123,8 @@ describe('StageImpactCalculator & Master Visualizer Pre/Post Overlay', () => {
     expect(outImpact.stageDeltaLabel).toBe('PFM 28 Hz · GR -1.3 dB');
   });
 
-  it('renders layered overlays and Pre/Post stage delta pill cleanly in FinalOutputPlotPainter', () => {
-    const painter = new FinalOutputPlotPainter({ width: 580, height: 178 }, netCalc);
+  it('renders always-on stage shadows with focus-dimming and clean NET PEAK readout', () => {
+    const painter = new FinalOutputPlotPainter({ width: 580, height: 148 }, netCalc);
     const { ctx, fillText } = createMockCanvasContext();
 
     const profile = EqProfileModel.createDefault('advanced')
@@ -138,12 +138,13 @@ describe('StageImpactCalculator & Master Visualizer Pre/Post Overlay', () => {
       epicenter: profile.epicenter,
       bypass: false,
       spectrumBins: new Float32Array(64).fill(0.4),
-      viewMode: 'layers',
       highlightedStage: 'epicenter',
+      showStagePillOnCanvas: false,
     });
 
     const labels = fillText.mock.calls.map((c) => String(c[0]));
-    expect(labels.some((l) => l.startsWith('EPICENTER +'))).toBe(true);
+    // Clean graph without floating stage pill box when showStagePillOnCanvas is false
+    expect(labels.some((l) => l.startsWith('EPICENTER +'))).toBe(false);
     expect(labels.some((l) => l.startsWith('NET PEAK +'))).toBe(true);
   });
 });

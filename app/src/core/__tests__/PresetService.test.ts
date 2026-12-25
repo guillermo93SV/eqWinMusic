@@ -14,6 +14,8 @@ describe('PresetService', () => {
       'Flat',
       'Clean Bass Punch',
       'Bass Boost',
+      'Warm Acoustic',
+      'Cinema Sub-Bass',
       'Vocal Clarity',
       'Late Night',
       'Studio Reference',

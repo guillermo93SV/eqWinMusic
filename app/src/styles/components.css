@@ -128,7 +128,7 @@
 }
 
 .device-select option {
-  background: #171c27;
+  background: #1B1B1E;
   color: var(--text-primary);
 }
 
@@ -153,7 +153,6 @@
   border-color: var(--accent-border);
   background: var(--accent-dim);
   color: var(--accent);
-  box-shadow: 0 0 14px rgba(46, 230, 197, 0.22);
 }
 
 .power-led {
@@ -435,10 +434,10 @@
 /* Parametric Canvas EQ */
 .canvas-frame {
   position: relative;
-  border-radius: 11px;
+  border-radius: 9px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  background: #0d1016;
+  background: #111112;
 }
 
 .eq-canvas {
@@ -662,14 +661,14 @@
 .vu-track {
   height: 4px;
   border-radius: 999px;
-  background: #1f2636;
+  background: #232327;
   overflow: hidden;
 }
 
 .vu-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #14b8a6 0%, #2ee6c5 68%, #f59e0b 88%, #f43f5e 100%);
+  background: linear-gradient(90deg, #4EA876 0%, #D9A441 72%, #E8622C 88%, #D94141 100%);
   transition: width 90ms linear;
 }
 
@@ -883,15 +882,15 @@
 }
 
 .apo-pill--active {
-  color: #34d399;
-  border-color: rgba(52, 211, 153, 0.35);
-  background: rgba(16, 185, 129, 0.12);
+  color: #4EA876;
+  border-color: rgba(78, 168, 118, 0.4);
+  background: rgba(78, 168, 118, 0.12);
 }
 
 .apo-pill--standby {
-  color: var(--boost-amber);
-  border-color: rgba(245, 158, 11, 0.35);
-  background: var(--boost-amber-dim);
+  color: #D9A441;
+  border-color: rgba(217, 164, 65, 0.4);
+  background: rgba(217, 164, 65, 0.12);
 }
 
 .apo-pill-dot {
@@ -899,7 +898,6 @@
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 8px currentColor;
 }
 
 .apo-pill-rate {
@@ -1058,20 +1056,20 @@
 }
 
 .source-badge--apo {
-  color: #34d399;
-  background: rgba(16, 185, 129, 0.14);
-  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #4EA876;
+  background: rgba(78, 168, 118, 0.12);
+  border: 1px solid rgba(78, 168, 118, 0.38);
 }
 
 .source-badge--wasapi {
-  color: var(--accent-blue);
-  background: rgba(56, 189, 248, 0.14);
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #5B9BD5;
+  background: rgba(91, 155, 213, 0.12);
+  border: 1px solid rgba(91, 155, 213, 0.38);
 }
 
 .source-badge--demo {
   color: var(--text-secondary);
-  background: rgba(148, 163, 184, 0.12);
+  background: rgba(158, 155, 148, 0.1);
   border: 1px solid var(--border-subtle);
 }
 
@@ -1198,23 +1196,23 @@
 }
 
 .engine-toggle-btn--start {
-  border-color: rgba(52, 211, 153, 0.45);
-  background: rgba(16, 185, 129, 0.16);
-  color: #34d399;
+  border-color: rgba(78, 168, 118, 0.48);
+  background: rgba(78, 168, 118, 0.15);
+  color: #89CCA6;
 }
 
 .engine-toggle-btn--start:hover:not(:disabled) {
-  background: rgba(16, 185, 129, 0.25);
+  background: rgba(78, 168, 118, 0.24);
 }
 
 .engine-toggle-btn--stop {
-  border-color: rgba(244, 63, 94, 0.45);
+  border-color: rgba(217, 65, 65, 0.5);
   background: var(--danger-dim);
-  color: var(--danger);
+  color: #F2A2A2;
 }
 
 .engine-toggle-btn--stop:hover:not(:disabled) {
-  background: rgba(244, 63, 94, 0.25);
+  background: rgba(217, 65, 65, 0.25);
 }
 
 .routing-setup-note {
@@ -1254,25 +1252,24 @@
   font-size: 10.5px;
   font-weight: 700;
   padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(52, 211, 153, 0.1);
-  border: 1px solid rgba(52, 211, 153, 0.3);
-  color: #6ee7b7;
+  border-radius: 5px;
+  background: rgba(78, 168, 118, 0.11);
+  border: 1px solid rgba(78, 168, 118, 0.35);
+  color: #89CCA6;
   transition: all 120ms ease;
 }
 
 .gr-badge--active {
-  background: var(--boost-amber-dim);
-  border-color: rgba(245, 158, 11, 0.55);
-  color: #fbbf24;
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.22);
+  background: rgba(232, 98, 44, 0.15);
+  border-color: rgba(232, 98, 44, 0.52);
+  color: #F4C3AE;
 }
 
 /* Sprint 4: Bluetooth Idle Sleep Pill & Start with Windows Switch */
 .apo-pill--sleep {
-  color: #5eead4;
-  border-color: rgba(94, 234, 212, 0.32);
-  background: rgba(20, 184, 166, 0.11);
+  color: #9CC6EB;
+  border-color: rgba(91, 155, 213, 0.36);
+  background: rgba(91, 155, 213, 0.12);
 }
 
 .apo-pill--sleep .apo-pill-dot {
@@ -1314,7 +1311,7 @@
   padding: 2px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
-  background: #232a3a;
+  background: #252529;
   cursor: pointer;
   flex-shrink: 0;
   transition: background 150ms ease, border-color 150ms ease;
@@ -1428,10 +1425,9 @@
 }
 
 .clip-led--tripped {
-  background: rgba(244, 63, 94, 0.25);
-  border-color: rgba(244, 63, 94, 0.78);
-  color: #fda4af;
-  box-shadow: 0 0 12px rgba(244, 63, 94, 0.45);
+  background: rgba(217, 65, 65, 0.24);
+  border-color: rgba(217, 65, 65, 0.8);
+  color: #F6B2B2;
 }
 
 .dbfs-meter-block {
@@ -1459,27 +1455,27 @@
 
 .dbfs-track {
   position: relative;
-  height: 7px;
-  border-radius: 4px;
-  background: #1a2130;
+  height: 6px;
+  border-radius: 3px;
+  background: #232327;
   overflow: hidden;
 }
 
-/* Studio dBFS color zones:
-   0..75% (-48..-12 dB) Emerald, 75..87.5% (-12..-6 dB) Cyan/Lime,
-   87.5..97.9% (-6..-1 dB) Amber, 97.9..100% (-1..0 dB) Red */
+/* Analog VU calibrated dBFS zones:
+   0..75% (-48..-12 dB) Sage Green, 75..87.5% (-12..-6 dB) Studio Brass,
+   87.5..97.9% (-6..-1 dB) Burnt Orange, 97.9..100% (-1..0 dB) Crimson */
 .dbfs-fill {
   height: 100%;
-  border-radius: 4px;
+  border-radius: 3px;
   background: linear-gradient(
     90deg,
-    #10b981 0%,
-    #2ee6c5 75%,
-    #a3e635 87.5%,
-    #f59e0b 94%,
-    #f43f5e 98.5%
+    #3E8E62 0%,
+    #4EA876 72%,
+    #D9A441 86%,
+    #E8622C 94%,
+    #D94141 98.5%
   );
-  background-size: 460px 100%;
+  background-size: 420px 100%;
   will-change: width;
 }
 
@@ -1488,8 +1484,7 @@
   top: 0;
   bottom: 0;
   width: 2px;
-  background: #f8fafc;
-  box-shadow: 0 0 4px rgba(248, 250, 252, 0.7);
+  background: #F3EFE6;
   transform: translateX(-1px);
   will-change: left;
 }
@@ -1527,8 +1522,8 @@
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 4px;
-  background: var(--boost-amber-dim);
-  color: #fbbf24;
+  background: var(--accent-dim);
+  color: #E8C681;
 }
 
 .limiter-gr-row {
@@ -1540,7 +1535,7 @@
 
 .gr-meter-track {
   position: relative;
-  height: 7px;
+  height: 6px;
   border-radius: 999px;
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);
@@ -1549,15 +1544,15 @@
   justify-content: flex-end;
 }
 
-/* Reverse-filling amber compression bar: 0 dB on right -> -12 dB on left */
+/* Reverse-filling compression bar: 0 dB on right -> -12 dB on left */
 .gr-meter-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(270deg, #f59e0b 0%, #fbbf24 55%, #f43f5e 100%);
+  background: linear-gradient(270deg, #D9A441 0%, #E8622C 60%, #D94141 100%);
   transition: width 85ms linear;
 }
 
-/* Sprint 4.5: Purist Epicenter Sub-Harmonic Bass Panel */
+/* Purist Epicenter Sub-Harmonic Bass Panel (Burnt Orange #E8622C) */
 .epicenter-card {
   padding: 9px 12px;
   display: flex;
@@ -1567,8 +1562,7 @@
 }
 
 .epicenter-card--active {
-  border-color: rgba(249, 115, 22, 0.45);
-  background: linear-gradient(180deg, rgba(249, 115, 22, 0.08) 0%, var(--bg-panel) 100%);
+  border-color: rgba(232, 98, 44, 0.45);
 }
 
 .epicenter-header {
@@ -1590,22 +1584,21 @@
 }
 
 .epicenter-led {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: #3f4a5f;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #484744;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   transition: all 160ms ease;
 }
 
 .epicenter-led--on {
-  background: #fb923c;
-  border-color: #fed7aa;
-  box-shadow: 0 0 10px rgba(249, 115, 22, 0.85);
+  background: #E8622C;
+  border-color: #F4C3AE;
 }
 
 .epicenter-icon {
-  color: #fb923c;
+  color: #E8622C;
 }
 
 .epicenter-name {
@@ -1620,15 +1613,15 @@
 }
 
 .value-pill--epicenter {
-  color: #fdba74;
-  border-color: rgba(249, 115, 22, 0.42);
-  background: rgba(249, 115, 22, 0.14);
+  color: #F4C3AE;
+  border-color: rgba(232, 98, 44, 0.42);
+  background: rgba(232, 98, 44, 0.14);
 }
 
 .mini-badge-btn--epicenter {
-  border-color: rgba(249, 115, 22, 0.55);
-  background: rgba(249, 115, 22, 0.2);
-  color: #fed7aa;
+  border-color: rgba(232, 98, 44, 0.55);
+  background: rgba(232, 98, 44, 0.18);
+  color: #F4C3AE;
 }
 
 .epicenter-grid {
@@ -1662,19 +1655,19 @@
   left: 35%;
   width: 20%;
   top: 50%;
-  height: 9px;
+  height: 8px;
   transform: translateY(-50%);
   border-radius: 3px;
-  background: rgba(251, 146, 60, 0.2);
-  border: 1px solid rgba(251, 146, 60, 0.42);
+  background: rgba(232, 98, 44, 0.18);
+  border: 1px solid rgba(232, 98, 44, 0.42);
   pointer-events: none;
 }
 
 .sweet-spot-tag {
   font-size: 9px;
   font-weight: 700;
-  color: #fdba74;
-  background: rgba(249, 115, 22, 0.18);
+  color: #F4C3AE;
+  background: rgba(232, 98, 44, 0.16);
   padding: 0 5px;
   border-radius: 4px;
   margin-left: 3px;
@@ -1717,15 +1710,13 @@
   gap: 8px;
 }
 
-/* Sprint 5: Low Shelf (Sky-Blue) & High Shelf (Violet) Contour Cards */
+/* Low Shelf (Steel-Blue #5B9BD5) & High Shelf (Copper-Rose #C97B84) Contour Cards */
 .pass-filter-card--low {
-  border-color: rgba(56, 189, 248, 0.45);
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.08) 0%, var(--bg-input) 100%);
+  border-color: rgba(91, 155, 213, 0.42);
 }
 
 .pass-filter-card--high {
-  border-color: rgba(167, 139, 250, 0.45);
-  background: linear-gradient(180deg, rgba(167, 139, 250, 0.08) 0%, var(--bg-input) 100%);
+  border-color: rgba(201, 123, 132, 0.42);
 }
 
 .pass-filter-head-actions {
@@ -1763,7 +1754,7 @@
   color: var(--text-primary);
 }
 
-/* Sprint 6: Input Auto-Leveler Analyzer */
+/* Input Auto-Leveler Analyzer (Precision Steel Blue #5B9BD5) */
 .leveler-card {
   padding: 9px 12px;
   display: flex;
@@ -1773,8 +1764,7 @@
 }
 
 .leveler-card--active {
-  border-color: var(--accent-border);
-  background: linear-gradient(180deg, rgba(46, 230, 197, 0.07) 0%, var(--bg-panel) 100%);
+  border-color: rgba(91, 155, 213, 0.45);
 }
 
 .leveler-header {
@@ -1785,22 +1775,21 @@
 }
 
 .leveler-led {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: #3f4a5f;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #484744;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   transition: all 160ms ease;
 }
 
 .leveler-led--on {
-  background: var(--accent);
-  border-color: #ccfbf1;
-  box-shadow: 0 0 10px rgba(46, 230, 197, 0.8);
+  background: #5B9BD5;
+  border-color: #C3DCF2;
 }
 
 .leveler-icon {
-  color: var(--accent);
+  color: #5B9BD5;
 }
 
 .leveler-rms-pill {
@@ -1809,9 +1798,9 @@
 }
 
 .value-pill--leveler-boost {
-  color: var(--accent);
-  border-color: var(--accent-border);
-  background: var(--accent-dim);
+  color: #C3DCF2;
+  border-color: rgba(91, 155, 213, 0.42);
+  background: rgba(91, 155, 213, 0.13);
 }
 
 .leveler-body {
@@ -1830,7 +1819,7 @@
 
 .leveler-rms-track {
   position: relative;
-  height: 8px;
+  height: 7px;
   border-radius: 999px;
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);
@@ -1840,7 +1829,7 @@
 .leveler-rms-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #0ea5e9 0%, #2ee6c5 75%, #f59e0b 94%);
+  background: linear-gradient(90deg, #5B9BD5 0%, #4EA876 75%, #E8622C 94%);
   transition: width 120ms linear;
 }
 
@@ -1848,9 +1837,8 @@
   position: absolute;
   top: -1px;
   bottom: -1px;
-  width: 2.5px;
-  background: #f8fafc;
-  box-shadow: 0 0 6px rgba(248, 250, 252, 0.85);
+  width: 2px;
+  background: #F3EFE6;
   transform: translateX(-1px);
   pointer-events: none;
 }
@@ -1864,7 +1852,7 @@
 
 .leveler-gain-track {
   position: relative;
-  height: 8px;
+  height: 7px;
   border-radius: 999px;
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);
@@ -1876,7 +1864,7 @@
   top: 0;
   bottom: 0;
   width: 1.5px;
-  background: rgba(255, 255, 255, 0.35);
+  background: rgba(241, 239, 234, 0.35);
   transform: translateX(-0.75px);
 }
 
@@ -1889,11 +1877,11 @@
 }
 
 .leveler-gain-fill--boost {
-  background: linear-gradient(90deg, #14b8a6 0%, #2ee6c5 100%);
+  background: linear-gradient(90deg, #4B85BC 0%, #5B9BD5 100%);
 }
 
 .leveler-gain-fill--duck {
-  background: linear-gradient(270deg, #f59e0b 0%, #fbbf24 100%);
+  background: linear-gradient(270deg, #D9A441 0%, #E8622C 100%);
 }
 
 .leveler-controls-grid {

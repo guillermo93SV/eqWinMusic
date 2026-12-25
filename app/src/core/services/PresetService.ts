@@ -90,6 +90,8 @@ const FACTORY_PRESETS: readonly PresetDto[] = [
   buildIsoPreset('factory-flat', 'Flat', 0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
   CLEAN_BASS_PUNCH_PRESET,
   buildIsoPreset('factory-bass-boost', 'Bass Boost', -4.0, [5.5, 4.8, 3.2, 1.2, 0, 0, 0.5, 0.8, 0.5, 0]),
+  buildIsoPreset('factory-warm-acoustic', 'Warm Acoustic', -2.0, [1.5, 2.2, 1.8, 0.6, -0.4, 0.4, 1.4, 1.8, 1.2, 0.8]),
+  buildIsoPreset('factory-cinema-sub-bass', 'Cinema Sub-Bass', -4.5, [6.2, 5.0, 2.4, -0.6, -0.8, 0.8, 1.8, 1.6, 1.0, 0.5]),
   buildIsoPreset('factory-vocal-clarity', 'Vocal Clarity', -2.5, [-1.5, -1.0, -0.5, 0.5, 1.8, 3.0, 3.4, 2.2, 0.8, 0]),
   buildIsoPreset('factory-late-night', 'Late Night', -2.0, [-3.0, -1.8, 0.5, 1.5, 2.0, 2.2, 1.5, -0.5, -2.0, -3.0]),
   buildIsoPreset('factory-studio-reference', 'Studio Reference', -1.2, [0.8, 0.5, 0, -0.4, 0, 0.3, 0.6, 0.8, 0.5, 0.4]),

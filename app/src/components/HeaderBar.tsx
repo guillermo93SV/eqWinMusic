@@ -3,7 +3,6 @@ import {
   AppWindow,
   AudioWaveform,
   Bluetooth,
-  BookmarkCheck,
   ChevronDown,
   ChevronUp,
   Headphones,
@@ -25,7 +24,7 @@ import type {
 import { EngineRoutingHelper } from '../core/services/EngineRoutingHelper';
 import { ApoStatusBanner } from './ApoStatusBanner';
 
-export type WorkspaceView = 'rack' | 'mixer' | 'presets';
+export type WorkspaceView = 'rack' | 'mixer';
 
 export interface HeaderBarProps {
   readonly devices: readonly AudioDeviceDto[];
@@ -53,7 +52,6 @@ export interface HeaderBarProps {
 const WORKSPACE_TABS: readonly { id: WorkspaceView; label: string }[] = [
   { id: 'rack', label: 'Signal Rack' },
   { id: 'mixer', label: 'App Mixer' },
-  { id: 'presets', label: 'Presets & AutoEQ' },
 ];
 
 function renderDeviceIcon(type: AudioDeviceType) {
@@ -70,17 +68,6 @@ function renderDeviceIcon(type: AudioDeviceType) {
       return <Usb size={14} aria-hidden="true" />;
     default:
       return <Volume2 size={14} aria-hidden="true" />;
-  }
-}
-
-function renderWorkspaceIcon(id: WorkspaceView) {
-  switch (id) {
-    case 'rack':
-      return <Layers size={13} aria-hidden="true" />;
-    case 'mixer':
-      return <AppWindow size={13} aria-hidden="true" />;
-    case 'presets':
-      return <BookmarkCheck size={13} aria-hidden="true" />;
   }
 }
 
@@ -138,7 +125,7 @@ export function HeaderBar({
         <div className="studio-header-left">
           <div className="brand-lockup">
             <div className="brand-badge" aria-hidden="true">
-              <AudioWaveform size={16} strokeWidth={2.2} />
+              <AudioWaveform size={15} strokeWidth={2.2} />
             </div>
             <span className="brand-title">eqWinMusic</span>
           </div>
@@ -157,7 +144,7 @@ export function HeaderBar({
           </button>
         </div>
 
-        {/* Center: Top-level Workspace Navigation Pills */}
+        {/* Center: Clean 2-Tab Top Navigation */}
         <nav className="workspace-nav" role="tablist" aria-label="Workspace views">
           {WORKSPACE_TABS.map((tab) => (
             <button
@@ -170,7 +157,11 @@ export function HeaderBar({
               }`}
               onClick={() => onSelectWorkspaceView(tab.id)}
             >
-              {renderWorkspaceIcon(tab.id)}
+              {tab.id === 'rack' ? (
+                <Layers size={13} aria-hidden="true" />
+              ) : (
+                <AppWindow size={13} aria-hidden="true" />
+              )}
               <span>{tab.label}</span>
             </button>
           ))}

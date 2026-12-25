@@ -25,9 +25,8 @@ const GRID_FREQUENCIES = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]
 const GRID_DB_MARKS = [-18, -12, -6, 0, 6, 12, 18];
 
 /**
- * Reusable OOP Canvas 2D renderer composing PlotCoordinateMapper,
- * FrequencyResponseCalculator, and EpicenterOverlayPainter to draw grid,
- * live spectrum, warm Epicenter overlay, curves, and interactive nodes.
+ * Reusable OOP Canvas 2D renderer ("Warm Studio Graphite & Brass") for interactive
+ * Expert Parametric EQ editing with node hit-testing and stage overlays.
  */
 export class CanvasPlotRenderer {
   private readonly mapper: PlotCoordinateMapper;
@@ -90,7 +89,7 @@ export class CanvasPlotRenderer {
     this.shelfPainter.draw(ctx, this.mapper, vp, freqs, params.bands, params.bypass);
 
     if (params.epicenter?.enabled) {
-      this.drawEpicenterOverlay(ctx, vp, freqs, params.epicenter, params.bypass);
+      this.epicenterPainter.draw(ctx, this.mapper, vp, freqs, params.epicenter, params.bypass);
     }
 
     if (params.selectedBandId) {
@@ -107,20 +106,10 @@ export class CanvasPlotRenderer {
     }
   }
 
-  private drawEpicenterOverlay(
-    ctx: CanvasRenderingContext2D,
-    vp: PlotViewport,
-    freqs: readonly number[],
-    epicenter: EpicenterDto,
-    bypass: boolean,
-  ): void {
-    this.epicenterPainter.draw(ctx, this.mapper, vp, freqs, epicenter, bypass);
-  }
-
   private drawBackground(ctx: CanvasRenderingContext2D, vp: PlotViewport): void {
     const grad = ctx.createLinearGradient(0, 0, 0, vp.height);
-    grad.addColorStop(0, '#12161d');
-    grad.addColorStop(1, '#0d1016');
+    grad.addColorStop(0, '#141416');
+    grad.addColorStop(1, '#0F0F11');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, vp.width, vp.height);
   }
@@ -137,12 +126,12 @@ export class CanvasPlotRenderer {
       ctx.beginPath();
       ctx.moveTo(vp.padding.left, y);
       ctx.lineTo(plotRight, y);
-      ctx.strokeStyle = db === 0 ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.05)';
+      ctx.strokeStyle = db === 0 ? 'rgba(241, 239, 234, 0.18)' : 'rgba(241, 239, 234, 0.05)';
       ctx.lineWidth = db === 0 ? 1 : 0.75;
       ctx.stroke();
 
       if (db % 12 === 0 || db === 0) {
-        ctx.fillStyle = db === 0 ? 'rgba(226, 232, 240, 0.68)' : 'rgba(148, 163, 184, 0.5)';
+        ctx.fillStyle = db === 0 ? 'rgba(241, 239, 234, 0.65)' : 'rgba(158, 155, 148, 0.48)';
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
         ctx.fillText(db > 0 ? `+${db}` : `${db}`, vp.padding.left - 6, y);
@@ -154,12 +143,12 @@ export class CanvasPlotRenderer {
       ctx.beginPath();
       ctx.moveTo(x, vp.padding.top);
       ctx.lineTo(x, plotBottom);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.strokeStyle = 'rgba(241, 239, 234, 0.045)';
       ctx.lineWidth = 0.75;
       ctx.stroke();
 
       if (freq !== 20 && freq !== 20000) {
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+        ctx.fillStyle = 'rgba(158, 155, 148, 0.52)';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         ctx.fillText(AudioMath.formatFrequencyShort(freq), x, plotBottom + 6);
@@ -182,28 +171,28 @@ export class CanvasPlotRenderer {
 
     ctx.save();
     const baseGrad = ctx.createLinearGradient(0, vp.padding.top, 0, plotBottom);
-    baseGrad.addColorStop(0, bypass ? 'rgba(148, 163, 184, 0.18)' : 'rgba(46, 230, 197, 0.30)');
-    baseGrad.addColorStop(0.55, bypass ? 'rgba(148, 163, 184, 0.08)' : 'rgba(20, 184, 166, 0.14)');
-    baseGrad.addColorStop(1, 'rgba(20, 184, 166, 0.02)');
+    baseGrad.addColorStop(0, bypass ? 'rgba(158, 155, 148, 0.16)' : 'rgba(217, 164, 65, 0.24)');
+    baseGrad.addColorStop(0.6, bypass ? 'rgba(158, 155, 148, 0.06)' : 'rgba(78, 168, 118, 0.12)');
+    baseGrad.addColorStop(1, 'rgba(78, 168, 118, 0.02)');
 
-    let amberGrad: CanvasGradient | null = null;
+    let orangeGrad: CanvasGradient | null = null;
     if (epicenter?.enabled && !bypass) {
-      amberGrad = ctx.createLinearGradient(0, vp.padding.top, 0, plotBottom);
-      amberGrad.addColorStop(0, 'rgba(245, 158, 11, 0.48)');
-      amberGrad.addColorStop(0.6, 'rgba(245, 158, 11, 0.22)');
-      amberGrad.addColorStop(1, 'rgba(245, 158, 11, 0.04)');
+      orangeGrad = ctx.createLinearGradient(0, vp.padding.top, 0, plotBottom);
+      orangeGrad.addColorStop(0, 'rgba(232, 98, 44, 0.36)');
+      orangeGrad.addColorStop(0.6, 'rgba(232, 98, 44, 0.16)');
+      orangeGrad.addColorStop(1, 'rgba(232, 98, 44, 0.03)');
     }
 
     for (let i = 0; i < bins.length; i++) {
-      const barH = AudioMath.clamp(bins[i], 0, 1) * plotH * 0.9;
+      const barH = AudioMath.clamp(bins[i], 0, 1) * plotH * 0.88;
       const x = vp.padding.left + (i / bins.length) * plotW;
       const centerFreq = this.xToFreq(x + barW * 0.5);
       const inEpicenterZone =
-        amberGrad !== null &&
+        orangeGrad !== null &&
         epicenter !== undefined &&
         this.epicenterPainter.isFrequencyInZone(centerFreq, epicenter);
 
-      ctx.fillStyle = inEpicenterZone ? amberGrad! : baseGrad;
+      ctx.fillStyle = inEpicenterZone ? orangeGrad! : baseGrad;
       ctx.fillRect(x, plotBottom - barH, barW, barH);
     }
     ctx.restore();
@@ -220,15 +209,15 @@ export class CanvasPlotRenderer {
 
     ctx.save();
     this.traceCurvePath(ctx, freqs, mags);
-    ctx.strokeStyle = bypass ? 'rgba(148, 163, 184, 0.3)' : 'rgba(56, 189, 248, 0.45)';
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = bypass ? 'rgba(158, 155, 148, 0.3)' : 'rgba(91, 155, 213, 0.55)';
+    ctx.lineWidth = 1.2;
     ctx.setLineDash([4, 3]);
     ctx.stroke();
 
     ctx.lineTo(this.freqToX(freqs[freqs.length - 1]), zeroY);
     ctx.lineTo(this.freqToX(freqs[0]), zeroY);
     ctx.closePath();
-    ctx.fillStyle = bypass ? 'rgba(148, 163, 184, 0.04)' : 'rgba(56, 189, 248, 0.09)';
+    ctx.fillStyle = bypass ? 'rgba(158, 155, 148, 0.04)' : 'rgba(91, 155, 213, 0.10)';
     ctx.fill();
     ctx.restore();
   }
@@ -251,20 +240,16 @@ export class CanvasPlotRenderer {
     ctx.lineTo(this.freqToX(freqs[0]), zeroY);
     ctx.closePath();
     const fillGrad = ctx.createLinearGradient(0, vp.padding.top, 0, vp.height);
-    fillGrad.addColorStop(0, bypass ? 'rgba(148, 163, 184, 0.14)' : 'rgba(46, 230, 197, 0.24)');
-    fillGrad.addColorStop(0.5, bypass ? 'rgba(148, 163, 184, 0.04)' : 'rgba(46, 230, 197, 0.07)');
-    fillGrad.addColorStop(1, bypass ? 'rgba(148, 163, 184, 0.02)' : 'rgba(56, 189, 248, 0.14)');
+    fillGrad.addColorStop(0, bypass ? 'rgba(158, 155, 148, 0.10)' : 'rgba(217, 164, 65, 0.18)');
+    fillGrad.addColorStop(0.5, bypass ? 'rgba(158, 155, 148, 0.03)' : 'rgba(217, 164, 65, 0.05)');
+    fillGrad.addColorStop(1, bypass ? 'rgba(158, 155, 148, 0.02)' : 'rgba(91, 155, 213, 0.10)');
     ctx.fillStyle = fillGrad;
     ctx.fill();
     ctx.restore();
 
-    ctx.strokeStyle = bypass ? '#64748b' : '#2ee6c5';
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = bypass ? '#6C6A64' : '#D9A441';
+    ctx.lineWidth = 2.0;
     ctx.lineJoin = 'round';
-    if (!bypass) {
-      ctx.shadowColor = 'rgba(46, 230, 197, 0.55)';
-      ctx.shadowBlur = 10;
-    }
     ctx.stroke();
     ctx.restore();
   }
@@ -285,8 +270,8 @@ export class CanvasPlotRenderer {
 
       if (isSelected && !bypass) {
         ctx.beginPath();
-        ctx.arc(x, y, radius + 5, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(46, 230, 197, 0.18)';
+        ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(217, 164, 65, 0.18)';
         ctx.fill();
       }
 
@@ -295,11 +280,11 @@ export class CanvasPlotRenderer {
       const [fill, stroke] = this.resolveNodeColors(band, isSelected, bypass);
       ctx.fillStyle = fill;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = isSelected ? 2 : 1.5;
+      ctx.lineWidth = isSelected ? 2 : 1.4;
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = isSelected ? '#091116' : '#e2e8f0';
+      ctx.fillStyle = isSelected ? '#111112' : '#F1EFEA';
       ctx.font = 'bold 8.5px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -327,9 +312,9 @@ export class CanvasPlotRenderer {
     isSelected: boolean,
     bypass: boolean,
   ): [string, string] {
-    if (!band.enabled || bypass) return ['#334155', '#64748b'];
-    if (band.channelMask === 'left') return [isSelected ? '#38bdf8' : '#0284c7', '#e0f2fe'];
-    if (band.channelMask === 'right') return [isSelected ? '#fbbf24' : '#d97706', '#fef3c7'];
-    return [isSelected ? '#2ee6c5' : '#0f766e', isSelected ? '#ffffff' : '#99f6e4'];
+    if (!band.enabled || bypass) return ['#2E2E33', '#6C6A64'];
+    if (band.channelMask === 'left') return [isSelected ? '#5B9BD5' : '#3A6B96', '#D7E8F7'];
+    if (band.channelMask === 'right') return [isSelected ? '#E8622C' : '#9B421D', '#F5CFC0'];
+    return [isSelected ? '#D9A441' : '#8A6724', isSelected ? '#F3EFE6' : '#E8C681'];
   }
 }

@@ -7,7 +7,7 @@ import type { EqProfileModel } from './EqProfileModel';
 export type RackModuleId = 'leveler' | 'epicenter' | 'eq' | 'output';
 export type RackTerminalId = 'in' | 'out';
 export type RackNodeId = RackTerminalId | RackModuleId;
-export type RackAccent = 'neutral' | 'sky' | 'orange' | 'teal' | 'violet';
+export type RackAccent = 'neutral' | 'steel' | 'orange' | 'brass' | 'sage';
 
 export interface RackNodeState {
   readonly id: RackNodeId;
@@ -215,7 +215,7 @@ export class SignalRackModel {
       id: 'leveler',
       label: 'Auto-Leveler',
       subtitle: `Target ${profile.inputLeveler.targetDbfs.toFixed(0)} dBFS`,
-      accent: 'sky',
+      accent: 'steel',
       enabled,
       bypassed,
       toggleable: true,
@@ -286,7 +286,7 @@ export class SignalRackModel {
       id: 'eq',
       label: 'EQ + Shelves',
       subtitle: modeStr,
-      accent: 'teal',
+      accent: 'brass',
       enabled: anyBandEnabled,
       bypassed,
       toggleable: true,
@@ -313,7 +313,7 @@ export class SignalRackModel {
       id: 'output',
       label: 'PFM + Limiter',
       subtitle: `Out ${AudioMath.formatDb(profile.preampDb)}`,
-      accent: 'violet',
+      accent: 'sage',
       enabled: limiterOn,
       bypassed,
       toggleable: true,

@@ -2,44 +2,49 @@
   color-scheme: dark;
   interpolate-size: allow-keywords;
 
-  /* Hardware obsidian dark palette */
-  --bg-backdrop: #090c11;
-  --bg-popover: #11151e;
-  --bg-panel: #161b26;
-  --bg-panel-elevated: #1e2534;
-  --bg-input: #0d1118;
+  /* Warm Studio Graphite & Brass Palette (Teenage Engineering × TDR Nova × UA) */
+  --bg-backdrop: #111112;
+  --bg-popover: #171719;
+  --bg-panel: #1F1F22;
+  --bg-panel-elevated: #26262A;
+  --bg-input: #141416;
 
-  /* Rack stage semantic accents */
-  --rack-sky: #38bdf8;
-  --rack-orange: #f97316;
-  --rack-teal: #2dd4bf;
-  --rack-violet: #a78bfa;
+  /* Hairline machined borders & top-edge chamfer */
+  --border-subtle: #2E2E33;
+  --border-strong: #3D3D44;
+  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.045);
 
-  /* Borders & subtle hardware highlights */
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-
-  /* Typography */
-  --text-primary: #eef2f8;
-  --text-secondary: #98a6bd;
-  --text-muted: #68768e;
+  /* Silk-screen studio typography */
+  --text-primary: #F1EFEA;
+  --text-secondary: #9E9B94;
+  --text-muted: #6C6A64;
   --font-sans: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
   --font-mono: "Cascadia Code", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  /* Semantic studio accents */
-  --accent: #2ee6c5;
-  --accent-dim: rgba(46, 230, 197, 0.16);
-  --accent-border: rgba(46, 230, 197, 0.45);
-  --accent-blue: #38bdf8;
-  --boost-amber: #f59e0b;
-  --boost-amber-dim: rgba(245, 158, 11, 0.16);
-  --danger: #f43f5e;
-  --danger-dim: rgba(244, 63, 94, 0.16);
+  /* Calibrated studio functional accents */
+  --signal-ivory: #F3EFE6;
+  --accent: #D9A441;
+  --accent-dim: rgba(217, 164, 65, 0.14);
+  --accent-border: rgba(217, 164, 65, 0.45);
+  --accent-blue: #5B9BD5;
+  --accent-steel: #5B9BD5;
+  --accent-orange: #E8622C;
+  --accent-sage: #4EA876;
+  --accent-rose: #C97B84;
+  --boost-amber: #E8622C;
+  --boost-amber-dim: rgba(232, 98, 44, 0.14);
+  --danger: #D94141;
+  --danger-dim: rgba(217, 65, 65, 0.16);
+
+  /* Rack stage semantic accents */
+  --rack-steel: #5B9BD5;
+  --rack-orange: #E8622C;
+  --rack-brass: #D9A441;
+  --rack-sage: #4EA876;
 
   /* Scrollbars */
-  --scrollbar-thumb: #3c465c;
-  --scrollbar-track: #131720;
+  --scrollbar-thumb: #38383E;
+  --scrollbar-track: #171719;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   scrollbar-width: thin;
 
@@ -61,23 +66,17 @@ body {
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.38;
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
 
 #root {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: stretch;
   justify-content: center;
   padding: 0;
-}
-
-@media (max-width: 540px) {
-  #root {
-    padding: 0;
-  }
 }
 
 /* Standard scrollbars with WebKit fallback */
@@ -109,16 +108,16 @@ body {
 
 /* Native Horizontal Range Slider (separate WebKit & Firefox rules per Modern Web Guidance) */
 .eq-range {
-  --slider-track-size: 5px;
-  --slider-thumb-size: 14px;
-  --slider-track-color: #2c3447;
+  --slider-track-size: 4px;
+  --slider-thumb-size: 13px;
+  --slider-track-color: #2C2C31;
   --slider-fill-color: var(--accent);
-  --slider-thumb-color: #f8fafc;
+  --slider-thumb-color: #F3EFE6;
   --slider-progress: 50%;
 
   appearance: none;
   inline-size: 100%;
-  block-size: 22px;
+  block-size: 20px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -127,19 +126,23 @@ body {
 }
 
 .eq-range--master {
-  --slider-fill-color: var(--accent-blue);
+  --slider-fill-color: var(--accent-steel);
 }
 
-.eq-range--violet {
-  --slider-fill-color: #a78bfa;
+.eq-range--rose {
+  --slider-fill-color: var(--accent-rose);
+}
+
+.eq-range--sage {
+  --slider-fill-color: var(--accent-sage);
 }
 
 .eq-range--boost {
-  --slider-fill-color: var(--boost-amber);
+  --slider-fill-color: var(--accent-orange);
 }
 
 .eq-range--muted {
-  --slider-fill-color: #52607a;
+  --slider-fill-color: #54534F;
 }
 
 .eq-range::-webkit-slider-runnable-track {
@@ -161,12 +164,12 @@ body {
   border-radius: 50%;
   border: 2px solid var(--slider-fill-color);
   background: var(--slider-thumb-color);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
   transition: transform 120ms ease;
 }
 
 .eq-range:hover::-webkit-slider-thumb {
-  transform: scale(1.12);
+  transform: scale(1.1);
 }
 
 .eq-range::-moz-range-track {
@@ -188,7 +191,7 @@ body {
   border-radius: 50%;
   border: 2px solid var(--slider-fill-color);
   background: var(--slider-thumb-color);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
 }
 
 .eq-range:focus-visible,

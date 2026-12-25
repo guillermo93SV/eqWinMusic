@@ -4,39 +4,40 @@ import type { EqBandDto } from '../models/AudioTypes';
 import { AUX_HIGH_BAND_ID, AUX_LOW_BAND_ID } from '../models/EqModeTemplates';
 import type { PlotCoordinateMapper, PlotViewport } from './PlotCoordinateMapper';
 
+export interface ShelfOverlayOptions {
+  readonly opacityScale?: number;
+  readonly showBadges?: boolean;
+}
+
 interface ShelfStyle {
-  readonly fillTop: string;
-  readonly fillBottom: string;
-  readonly stroke: string;
+  readonly rgb: string;
   readonly pillBg: string;
   readonly pillBorder: string;
   readonly pillText: string;
   readonly side: 'left' | 'right';
 }
 
+// Low Shelf: Precision Steel Blue (#5B9BD5)
 const LOW_SHELF_STYLE: ShelfStyle = {
-  fillTop: 'rgba(56, 189, 248, 0.24)',
-  fillBottom: 'rgba(56, 189, 248, 0.02)',
-  stroke: 'rgba(56, 189, 248, 0.85)',
-  pillBg: 'rgba(12, 74, 110, 0.88)',
-  pillBorder: 'rgba(56, 189, 248, 0.82)',
-  pillText: '#e0f2fe',
+  rgb: '91, 155, 213',
+  pillBg: 'rgba(26, 39, 52, 0.90)',
+  pillBorder: 'rgba(91, 155, 213, 0.72)',
+  pillText: '#D7E8F7',
   side: 'left',
 };
 
+// High Shelf: Warm Copper-Rose (#C97B84)
 const HIGH_SHELF_STYLE: ShelfStyle = {
-  fillTop: 'rgba(167, 139, 250, 0.24)',
-  fillBottom: 'rgba(167, 139, 250, 0.02)',
-  stroke: 'rgba(167, 139, 250, 0.85)',
-  pillBg: 'rgba(76, 29, 149, 0.88)',
-  pillBorder: 'rgba(167, 139, 250, 0.82)',
-  pillText: '#ede9fe',
+  rgb: '201, 123, 132',
+  pillBg: 'rgba(50, 31, 34, 0.90)',
+  pillBorder: 'rgba(201, 123, 132, 0.72)',
+  pillText: '#F2D9DC',
   side: 'right',
 };
 
 /**
- * Single-responsibility Canvas 2D painter rendering translucent sky-blue (Low Shelf / Cut)
- * and violet (High Shelf / Cut) curve shadows and pill labels beneath the composite EQ curve.
+ * Single-responsibility Canvas 2D painter rendering translucent Steel-Blue (Low Shelf)
+ * and Copper-Rose (High Shelf) calibrated curve shadows and crisp 1px top ridges.
  */
 export class ShelfOverlayPainter {
   private readonly calculator: FrequencyResponseCalculator;
@@ -52,6 +53,7 @@ export class ShelfOverlayPainter {
     freqs: readonly number[],
     bands: readonly EqBandDto[],
     bypass: boolean,
+    options: ShelfOverlayOptions = {},
   ): void {
     if (freqs.length < 2) {
       return;
@@ -59,12 +61,12 @@ export class ShelfOverlayPainter {
 
     const lowBand = bands.find((b) => b.id === AUX_LOW_BAND_ID && b.enabled);
     if (lowBand) {
-      this.drawSingleContour(ctx, mapper, vp, freqs, lowBand, LOW_SHELF_STYLE, bypass);
+      this.drawSingleContour(ctx, mapper, vp, freqs, lowBand, LOW_SHELF_STYLE, bypass, options);
     }
 
     const highBand = bands.find((b) => b.id === AUX_HIGH_BAND_ID && b.enabled);
     if (highBand) {
-      this.drawSingleContour(ctx, mapper, vp, freqs, highBand, HIGH_SHELF_STYLE, bypass);
+      this.drawSingleContour(ctx, mapper, vp, freqs, highBand, HIGH_SHELF_STYLE, bypass, options);
     }
   }
 
@@ -76,7 +78,10 @@ export class ShelfOverlayPainter {
     band: EqBandDto,
     style: ShelfStyle,
     bypass: boolean,
+    options: ShelfOverlayOptions,
   ): void {
+    const alphaScale = AudioMath.clamp(options.opacityScale ?? 1, 0.12, 1);
+    const showBadges = options.showBadges ?? true;
     const curveDb = this.calculator.computeBandCurve(band, freqs);
     const zeroY = mapper.dbToY(0);
     const plotRight = vp.width - vp.padding.right;
@@ -91,49 +96,52 @@ export class ShelfOverlayPainter {
       else ctx.lineTo(x, y);
     });
 
-    // Translucent shadow fill between contour and 0 dB line
+    // Calibrated low-opacity shadow fill between contour and 0 dB baseline
     ctx.save();
     ctx.lineTo(mapper.freqToX(freqs[freqs.length - 1]), zeroY);
     ctx.lineTo(mapper.freqToX(freqs[0]), zeroY);
     ctx.closePath();
 
     const grad = ctx.createLinearGradient(0, vp.padding.top, 0, vp.height - vp.padding.bottom);
-    grad.addColorStop(0, bypass ? 'rgba(148, 163, 184, 0.10)' : style.fillTop);
-    grad.addColorStop(0.5, bypass ? 'rgba(148, 163, 184, 0.03)' : style.fillBottom);
-    grad.addColorStop(1, bypass ? 'rgba(148, 163, 184, 0.10)' : style.fillTop);
+    const peakAlpha = (bypass ? 0.06 : 0.15) * alphaScale;
+    const midAlpha = (bypass ? 0.015 : 0.02) * alphaScale;
+    const rgb = bypass ? '158, 155, 148' : style.rgb;
+    grad.addColorStop(0, `rgba(${rgb}, ${peakAlpha.toFixed(3)})`);
+    grad.addColorStop(0.5, `rgba(${rgb}, ${midAlpha.toFixed(3)})`);
+    grad.addColorStop(1, `rgba(${rgb}, ${peakAlpha.toFixed(3)})`);
     ctx.fillStyle = grad;
     ctx.fill();
     ctx.restore();
 
-    // Dashed contour stroke
-    ctx.strokeStyle = bypass ? 'rgba(148, 163, 184, 0.35)' : style.stroke;
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([4, 3]);
+    // Crisp 1px colored ridge line
+    const strokeAlpha = (bypass ? 0.28 : 0.78) * alphaScale;
+    ctx.strokeStyle = `rgba(${rgb}, ${strokeAlpha.toFixed(3)})`;
+    ctx.lineWidth = 1.05;
     ctx.stroke();
-    ctx.setLineDash([]);
 
-    // Compact corner pill badge
-    const label = this.formatBadgeLabel(band, style.side);
-    ctx.font = 'bold 8.5px "Cascadia Code", "JetBrains Mono", ui-monospace, monospace';
-    const textW = ctx.measureText(label).width;
-    const pillW = textW + 10;
-    const pillH = 14;
-    const pillY = vp.padding.top + 2;
-    const pillX =
-      style.side === 'left'
-        ? vp.padding.left + 4
-        : Math.max(vp.padding.left + 4, plotRight - pillW - 4);
+    if (showBadges) {
+      const label = this.formatBadgeLabel(band, style.side);
+      ctx.font = 'bold 8.5px "Cascadia Code", "JetBrains Mono", ui-monospace, monospace';
+      const textW = ctx.measureText(label).width;
+      const pillW = textW + 10;
+      const pillH = 14;
+      const pillY = vp.padding.top + 2;
+      const pillX =
+        style.side === 'left'
+          ? vp.padding.left + 4
+          : Math.max(vp.padding.left + 4, plotRight - pillW - 4);
 
-    ctx.fillStyle = bypass ? 'rgba(30, 35, 46, 0.85)' : style.pillBg;
-    ctx.strokeStyle = bypass ? 'rgba(148, 163, 184, 0.35)' : style.pillBorder;
-    ctx.lineWidth = 1;
-    ctx.fillRect(pillX, pillY, pillW, pillH);
-    ctx.strokeRect(pillX, pillY, pillW, pillH);
+      ctx.fillStyle = bypass ? 'rgba(31, 31, 34, 0.85)' : style.pillBg;
+      ctx.strokeStyle = bypass ? 'rgba(158, 155, 148, 0.35)' : style.pillBorder;
+      ctx.lineWidth = 1;
+      ctx.fillRect(pillX, pillY, pillW, pillH);
+      ctx.strokeRect(pillX, pillY, pillW, pillH);
 
-    ctx.fillStyle = bypass ? 'rgba(203, 213, 225, 0.65)' : style.pillText;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+      ctx.fillStyle = bypass ? 'rgba(241, 239, 234, 0.6)' : style.pillText;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+    }
 
     ctx.restore();
   }

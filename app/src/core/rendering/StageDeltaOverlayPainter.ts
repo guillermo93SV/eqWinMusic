@@ -10,46 +10,46 @@ interface StagePalette {
 }
 
 const PALETTES: Record<RackAccent, StagePalette> = {
-  sky: {
-    fill: 'rgba(56, 189, 248, 0.16)',
-    ghostStroke: 'rgba(125, 211, 252, 0.62)',
-    pillBg: 'rgba(12, 74, 110, 0.90)',
-    pillBorder: 'rgba(56, 189, 248, 0.85)',
-    pillText: '#e0f2fe',
+  steel: {
+    fill: 'rgba(91, 155, 213, 0.14)',
+    ghostStroke: 'rgba(156, 198, 235, 0.65)',
+    pillBg: 'rgba(26, 39, 52, 0.90)',
+    pillBorder: 'rgba(91, 155, 213, 0.72)',
+    pillText: '#D7E8F7',
   },
   orange: {
-    fill: 'rgba(249, 115, 22, 0.20)',
-    ghostStroke: 'rgba(253, 186, 116, 0.66)',
-    pillBg: 'rgba(124, 45, 18, 0.90)',
-    pillBorder: 'rgba(249, 115, 22, 0.85)',
-    pillText: '#ffedd5',
+    fill: 'rgba(232, 98, 44, 0.16)',
+    ghostStroke: 'rgba(240, 154, 118, 0.68)',
+    pillBg: 'rgba(54, 27, 18, 0.90)',
+    pillBorder: 'rgba(232, 98, 44, 0.75)',
+    pillText: '#F5CFC0',
   },
-  teal: {
-    fill: 'rgba(45, 212, 191, 0.17)',
-    ghostStroke: 'rgba(94, 234, 212, 0.64)',
-    pillBg: 'rgba(17, 94, 89, 0.90)',
-    pillBorder: 'rgba(45, 212, 191, 0.85)',
-    pillText: '#ccfbf1',
+  brass: {
+    fill: 'rgba(217, 164, 65, 0.15)',
+    ghostStroke: 'rgba(232, 198, 129, 0.68)',
+    pillBg: 'rgba(48, 39, 20, 0.90)',
+    pillBorder: 'rgba(217, 164, 65, 0.75)',
+    pillText: '#F4E4C1',
   },
-  violet: {
-    fill: 'rgba(167, 139, 250, 0.18)',
-    ghostStroke: 'rgba(196, 181, 253, 0.64)',
-    pillBg: 'rgba(76, 29, 149, 0.90)',
-    pillBorder: 'rgba(167, 139, 250, 0.85)',
-    pillText: '#ede9fe',
+  sage: {
+    fill: 'rgba(78, 168, 118, 0.15)',
+    ghostStroke: 'rgba(137, 204, 166, 0.68)',
+    pillBg: 'rgba(22, 43, 32, 0.90)',
+    pillBorder: 'rgba(78, 168, 118, 0.72)',
+    pillText: '#CEEBD9',
   },
   neutral: {
-    fill: 'rgba(148, 163, 184, 0.12)',
-    ghostStroke: 'rgba(148, 163, 184, 0.55)',
-    pillBg: 'rgba(15, 23, 42, 0.88)',
-    pillBorder: 'rgba(148, 163, 184, 0.45)',
-    pillText: '#e2e8f0',
+    fill: 'rgba(158, 155, 148, 0.10)',
+    ghostStroke: 'rgba(158, 155, 148, 0.55)',
+    pillBg: 'rgba(31, 31, 34, 0.90)',
+    pillBorder: 'rgba(158, 155, 148, 0.45)',
+    pillText: '#F1EFEA',
   },
 };
 
 /**
- * Single-responsibility Canvas 2D painter rendering the Pre-stage dashed ghost curve,
- * translucent stage delta ribbon, and stage delta badge pill when a rack node is inspected.
+ * Single-responsibility Canvas 2D painter rendering the Pre-stage dashed comparison curve
+ * and translucent stage delta ribbon when a rack node is hovered or selected.
  */
 export class StageDeltaOverlayPainter {
   draw(
@@ -61,6 +61,7 @@ export class StageDeltaOverlayPainter {
     preStageCurve: readonly number[] | null,
     deltaLabel: string | null,
     accent: RackAccent,
+    showBadge = false,
   ): void {
     const palette = PALETTES[accent];
 
@@ -69,7 +70,7 @@ export class StageDeltaOverlayPainter {
       this.drawGhostCurve(ctx, mapper, freqs, preStageCurve, palette);
     }
 
-    if (deltaLabel) {
+    if (showBadge && deltaLabel) {
       this.drawDeltaPill(ctx, vp, deltaLabel, palette);
     }
   }
@@ -117,7 +118,7 @@ export class StageDeltaOverlayPainter {
       else ctx.lineTo(x, y);
     }
     ctx.strokeStyle = palette.ghostStroke;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.25;
     ctx.setLineDash([4, 4]);
     ctx.stroke();
     ctx.setLineDash([]);

@@ -218,16 +218,6 @@ export function ApoStatusBanner({
           </span>
         </div>
       )}
-
-      {status && (
-        <div className="apo-banner-meta mono">
-          <span>
-            APO: {status.activeOnDefaultDevice && status.telemetryActive ? 'Active' : 'Standby'}
-          </span>
-          <span>IPC: {status.sharedMemoryMode.toUpperCase()}</span>
-          <span>DLL: {status.dllRegistered ? 'Registered' : 'Not Installed'}</span>
-        </div>
-      )}
     </div>
   );
 }

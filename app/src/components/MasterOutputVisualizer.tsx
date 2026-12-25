@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Activity, Layers, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
+import { Activity, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import { OutputMeterMath } from '../core/dsp/OutputMeterMath';
 import { AudioMath } from '../core/models/AudioMath';
 import type { EpicenterDto, EqBandDto, MasterVolumeDto } from '../core/models/AudioTypes';
 import type { RackModuleId } from '../core/models/SignalRackModel';
-import {
-  FinalOutputPlotPainter,
-  type MasterPlotViewMode,
-} from '../core/rendering/FinalOutputPlotPainter';
+import { FinalOutputPlotPainter } from '../core/rendering/FinalOutputPlotPainter';
 import type {
   LiveSpectrumController,
   SpectrumBadgeLabel,
@@ -17,6 +14,7 @@ export interface MasterOutputVisualizerProps {
   readonly spectrumController: LiveSpectrumController;
   readonly bands: readonly EqBandDto[];
   readonly preampDb: number;
+  readonly eqPeakBoostDb: number;
   readonly epicenter: EpicenterDto;
   readonly inputLevelerEnabled: boolean;
   readonly inputLevelerGainDb: number;
@@ -34,22 +32,17 @@ export interface MasterOutputVisualizerProps {
   readonly onChangeBalance: (balance: number) => void;
 }
 
-const STAGE_LABEL_MAP: Record<RackModuleId, string> = {
-  leveler: 'Inspecting Auto-Leveler',
-  epicenter: 'Inspecting Epicenter Bass',
-  eq: 'Inspecting EQ + Shelves',
-  output: 'Inspecting PFM + Limiter',
-};
-
 /**
- * Unified 60 fps Master Output Visualizer combining live FFT spectrum,
- * optional stage layers, Pre/Post ghost impact trace, Stereo L/R dBFS Peak Meters,
- * CLIP latch, and compact inline Windows Master Volume + Stereo Balance controls.
+ * Unified 60 fps Master Output Visualizer ("Warm Studio Graphite & Brass"):
+ * Always-on calibrated per-effect shadows with focus-dimming, clean inline stage
+ * legend strip in the header, Stereo L/R dBFS Peak Meters, CLIP latch, and
+ * compact inline Windows Master Volume + Stereo Balance controls.
  */
 export function MasterOutputVisualizer({
   spectrumController,
   bands,
   preampDb,
+  eqPeakBoostDb,
   epicenter,
   inputLevelerEnabled,
   inputLevelerGainDb,
@@ -66,7 +59,6 @@ export function MasterOutputVisualizer({
   onToggleMasterMute,
   onChangeBalance,
 }: MasterOutputVisualizerProps) {
-  const [viewMode, setViewMode] = useState<MasterPlotViewMode>('layers');
   const [badgeLabel, setBadgeLabel] = useState<SpectrumBadgeLabel>(
     () => spectrumController.getSnapshot().badgeLabel,
   );
@@ -87,7 +79,6 @@ export function MasterOutputVisualizer({
     limiterEnabled,
     limiterGainReductionDb,
     bypass,
-    viewMode,
     highlightedStage,
     clipLatched,
     onTripClip,
@@ -101,7 +92,6 @@ export function MasterOutputVisualizer({
     limiterEnabled,
     limiterGainReductionDb,
     bypass,
-    viewMode,
     highlightedStage,
     clipLatched,
     onTripClip,
@@ -122,7 +112,7 @@ export function MasterOutputVisualizer({
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const rect = canvas.getBoundingClientRect();
       const width = Math.max(260, Math.round(rect.width));
-      const height = Math.max(132, Math.round(rect.height));
+      const height = Math.max(128, Math.round(rect.height));
 
       if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
         canvas.width = Math.round(width * dpr);
@@ -141,15 +131,14 @@ export function MasterOutputVisualizer({
         epicenter: cur.epicenter,
         bypass: cur.bypass,
         spectrumBins: snap.bins,
-        viewMode: cur.viewMode,
         highlightedStage: cur.highlightedStage,
         inputLevelerEnabled: cur.inputLevelerEnabled,
         inputLevelerGainDb: cur.inputLevelerGainDb,
         limiterEnabled: cur.limiterEnabled,
         limiterGainReductionDb: cur.limiterGainReductionDb,
+        showStagePillOnCanvas: false,
       });
 
-      // Update Stereo L/R dBFS Peak Meters via direct DOM refs (zero React re-renders)
       const leftDb = OutputMeterMath.linearPeakToDbfs(snap.peakLeft);
       const rightDb = OutputMeterMath.linearPeakToDbfs(snap.peakRight);
       const holdLeftDb = OutputMeterMath.linearPeakToDbfs(snap.peakHoldLeft);
@@ -196,12 +185,53 @@ export function MasterOutputVisualizer({
 
   const masterPct = Math.round(AudioMath.clamp(masterVolume.level, 0, 1) * 100);
   const balanceProgress = `${((balance + 1) / 2) * 100}%`;
+  const grAbs = Math.abs(limiterGainReductionDb);
+  const eqAnyEnabled = bands.some((b) => b.enabled);
+
   const sourceBadgeClass =
     badgeLabel === 'APO' || badgeLabel === 'DSP'
       ? 'source-badge source-badge--apo'
       : badgeLabel === 'WASAPI'
         ? 'source-badge source-badge--wasapi'
         : 'source-badge source-badge--demo';
+
+  const legendItems: readonly {
+    id: RackModuleId;
+    accent: 'steel' | 'orange' | 'brass' | 'sage';
+    active: boolean;
+    text: string;
+  }[] = [
+    {
+      id: 'leveler',
+      accent: 'steel',
+      active: !bypass && inputLevelerEnabled,
+      text: inputLevelerEnabled ? `LVL ${AudioMath.formatDb(inputLevelerGainDb)}` : 'LVL OFF',
+    },
+    {
+      id: 'epicenter',
+      accent: 'orange',
+      active: !bypass && epicenter.enabled,
+      text: epicenter.enabled ? `EPI ${Math.round(epicenter.sweepHz)} Hz` : 'EPI OFF',
+    },
+    {
+      id: 'eq',
+      accent: 'brass',
+      active: !bypass && eqAnyEnabled,
+      text: !eqAnyEnabled
+        ? 'EQ OFF'
+        : eqPeakBoostDb >= 0.15
+          ? `EQ +${eqPeakBoostDb.toFixed(1)} dB`
+          : 'EQ 0.0 dB',
+    },
+    {
+      id: 'output',
+      accent: 'sage',
+      active: !bypass && limiterEnabled,
+      text: limiterEnabled
+        ? `LIM -${grAbs < 0.05 ? '0.0' : grAbs.toFixed(1)} dB`
+        : 'LIM OFF',
+    },
+  ];
 
   return (
     <section
@@ -218,29 +248,27 @@ export function MasterOutputVisualizer({
             <span className="source-dot" aria-hidden="true" />
             {badgeLabel}
           </span>
-          {highlightedStage && !bypass && (
-            <span className={`stage-inspect-chip stage-inspect-chip--${highlightedStage}`}>
-              {STAGE_LABEL_MAP[highlightedStage]}
-            </span>
-          )}
         </div>
 
-        <div className="viz-mode-toggle" role="group" aria-label="Visualizer curve layers">
-          <button
-            type="button"
-            className={`viz-mode-btn ${viewMode === 'layers' ? 'viz-mode-btn--active' : ''}`}
-            onClick={() => setViewMode('layers')}
-          >
-            <Layers size={11} aria-hidden="true" />
-            <span>Layers + Output</span>
-          </button>
-          <button
-            type="button"
-            className={`viz-mode-btn ${viewMode === 'net' ? 'viz-mode-btn--active' : ''}`}
-            onClick={() => setViewMode('net')}
-          >
-            <span>Net Output Only</span>
-          </button>
+        {/* Clean inline stage legend strip replacing floating canvas boxes */}
+        <div className="stage-legend-strip mono" aria-label="Active signal stages">
+          {legendItems.map((item) => {
+            const isFocused = highlightedStage === item.id;
+            return (
+              <span
+                key={item.id}
+                className={`stage-legend-item ${
+                  isFocused ? 'stage-legend-item--focused' : ''
+                } ${!item.active ? 'stage-legend-item--off' : ''}`}
+              >
+                <span
+                  className={`stage-legend-dot stage-legend-dot--${item.accent}`}
+                  aria-hidden="true"
+                />
+                <span>{item.text}</span>
+              </span>
+            );
+          })}
         </div>
       </div>
 
@@ -255,7 +283,6 @@ export function MasterOutputVisualizer({
 
       {/* Integrated Stereo Peak Meter + Inline Master Volume & Balance Strip */}
       <div className="master-utility-strip">
-        {/* Stereo L/R Peak Meter (-48..0 dBFS) + CLIP latch */}
         <div className="master-meter-cluster" aria-label="Stereo Output Peak Meter">
           <div className="master-meter-lanes">
             <div className="dbfs-lane">
@@ -289,7 +316,6 @@ export function MasterOutputVisualizer({
           </div>
         </div>
 
-        {/* Inline Windows Master Volume & Stereo Balance */}
         <div className="master-inline-controls">
           <div className="inline-control-cell">
             <button
