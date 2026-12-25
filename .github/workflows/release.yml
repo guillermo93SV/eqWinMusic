@@ -28,11 +28,12 @@ jobs:
         with:
           workspaces: app/src-tauri
 
-      - name: Install Frontend Dependencies & Verify Tests
+      - name: Install Frontend Dependencies, Verify Tests & Build Dist
         working-directory: app
         run: |
           npm ci
           npm test
+          npm run build
 
       - name: Verify Rust Unit Tests
         working-directory: app/src-tauri
