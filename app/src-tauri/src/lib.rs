@@ -328,5 +328,19 @@ mod config_regression_tests {
                 full_path.display()
             );
         }
+
+        let nsis_hooks = include_str!("../nsis/hooks.nsh");
+        assert!(
+            nsis_hooks.contains("SetRegView 64"),
+            "NSIS VB-Cable check must use 64-bit registry view"
+        );
+        assert!(
+            nsis_hooks.contains("VBAudioVACMME"),
+            "NSIS VB-Cable check must detect real VBAudioVACMME service"
+        );
+        assert!(
+            nsis_hooks.contains("vbaudio_cable64_win7.sys"),
+            "NSIS VB-Cable check must include direct driver file fallback"
+        );
     }
 }
