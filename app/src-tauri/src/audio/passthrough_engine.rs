@@ -202,9 +202,9 @@ impl WasapiPassthroughEngine {
             if measured > 0.0 {
                 measured
             } else if dto.low_latency_mode {
-                6.0
+                12.0
             } else {
-                20.0
+                60.0
             }
         } else {
             0.0
@@ -825,8 +825,8 @@ mod win_passthrough {
         let mut silence_detector = IdleSilenceDetector::default_for_rate(capture_sr);
         let mut render_paused = false;
 
-        let poll_sleep_ms: u64 = if low_latency { 2 } else { 4 };
-        let wake_prefill_ms: usize = if low_latency { 4 } else { 15 };
+        let poll_sleep_ms: u64 = if low_latency { 2 } else { 3 };
+        let wake_prefill_ms: usize = if low_latency { 6 } else { 15 };
 
         // Pre-allocated reusable buffers (zero heap allocations inside audio hot loop)
         let mut captured_interleaved = Vec::<f32>::with_capacity(4096 * render_ch);
@@ -835,10 +835,10 @@ mod win_passthrough {
         let idle_tick_frames = ((capture_sr as usize * poll_sleep_ms as usize) / 1000).clamp(1, 256);
         let silent_tick_buf = vec![0.0f32; idle_tick_frames * render_ch];
 
-        let max_padding_ms = if low_latency { 12 } else { 45 };
+        let max_padding_ms = if low_latency { 18 } else { 45 };
         let max_padding_frames = ((render_sr as usize * max_padding_ms) / 1000)
-            .min(streams.render_buffer_frames.saturating_sub(if low_latency { 64 } else { 128 }))
-            .max(128);
+            .min(streams.render_buffer_frames.saturating_sub(128))
+            .max(256);
 
         while running.load(Ordering::Acquire) {
             // 1. Lock-free fast check for live DSP parameter and master volume updates
@@ -1116,13 +1116,23 @@ mod win_passthrough {
         running.load(Ordering::Acquire)
     }
 
+    pub(super) fn buffer_timings_for_mode(low_latency: bool) -> (i64, i64, usize) {
+        if low_latency {
+            // 10 ms capture / 12 ms render (above Windows 10 ms shared-mode period to avoid underruns)
+            (100_000, 120_000, 6)
+        } else {
+            // Battle-tested 25 ms capture / 60 ms render / 20 ms prefill for glitch-free Bluetooth A2DP
+            (250_000, 600_000, 20)
+        }
+    }
+
     fn open_streams(
         capture_id: &str,
         render_id: &str,
         low_latency: bool,
     ) -> EqWinResult<ActiveStreams> {
-        let buffer_hns: i64 = if low_latency { 60_000 } else { 200_000 };
-        let prefill_ms: usize = if low_latency { 4 } else { 15 };
+        let (capture_buffer_hns, render_buffer_hns, prefill_ms) =
+            buffer_timings_for_mode(low_latency);
 
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(|err| {
@@ -1156,7 +1166,7 @@ mod win_passthrough {
             capture_client.Initialize(
                 AUDCLNT_SHAREMODE_SHARED,
                 0,
-                buffer_hns,
+                capture_buffer_hns,
                 0,
                 cap_fmt_ptr,
                 None,
@@ -1175,7 +1185,7 @@ mod win_passthrough {
             render_client.Initialize(
                 AUDCLNT_SHAREMODE_SHARED,
                 0,
-                buffer_hns,
+                render_buffer_hns,
                 0,
                 ren_fmt_ptr,
                 None,
@@ -1193,9 +1203,9 @@ mod win_passthrough {
         let latency_ms = if render_buffer_frames > 0 && render_fmt.sample_rate > 0 {
             (render_buffer_frames as f32 / render_fmt.sample_rate as f32) * 1000.0
         } else if low_latency {
-            6.0
+            12.0
         } else {
-            20.0
+            60.0
         };
 
         let capture_reader: IAudioCaptureClient =
@@ -1616,6 +1626,27 @@ mod tests {
         engine.update_master_volume(f32::NAN);
         assert!(
             (f32::from_bits(engine.master_volume_bits.load(Ordering::Relaxed)) - 0.8).abs() < 1e-6
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn standard_mode_preserves_60ms_bluetooth_a2dp_render_buffer_without_underruns() {
+        let (cap_std, ren_std, prefill_std) = win_passthrough::buffer_timings_for_mode(false);
+        assert!(
+            cap_std >= 250_000,
+            "Standard capture buffer must be >= 25 ms, got {cap_std}"
+        );
+        assert!(
+            ren_std >= 600_000,
+            "Standard render buffer must be >= 60 ms for glitch-free Bluetooth A2DP playback, got {ren_std}"
+        );
+        assert!(prefill_std >= 20, "Standard prefill must be >= 20 ms");
+
+        let (cap_ll, ren_ll, prefill_ll) = win_passthrough::buffer_timings_for_mode(true);
+        assert!(
+            ren_ll >= 120_000 && cap_ll >= 100_000 && prefill_ll >= 5,
+            "Low-latency WASAPI shared buffer must stay above Windows 10 ms period to prevent crackling"
         );
     }
 }
