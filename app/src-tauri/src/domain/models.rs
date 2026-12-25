@@ -482,6 +482,14 @@ pub struct PresetDto {
     pub bands: Vec<EqBandDto>,
     #[serde(default)]
     pub device_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epicenter: Option<EpicenterDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_leveler: Option<InputLevelerDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limiter_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub balance: Option<f32>,
 }
 
 impl PresetDto {

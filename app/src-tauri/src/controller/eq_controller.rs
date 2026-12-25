@@ -140,14 +140,14 @@ impl EqController {
         let updated = DspStateDto {
             bypass: current.bypass,
             preamp_db: matched.preamp_db,
-            balance: current.balance,
-            limiter_enabled: current.limiter_enabled,
+            balance: matched.balance.unwrap_or(current.balance),
+            limiter_enabled: matched.limiter_enabled.unwrap_or(current.limiter_enabled),
             limiter_ceiling_db: current.limiter_ceiling_db,
             mode: matched.mode,
             active_preset_id: Some(matched.id),
             bands: matched.bands,
-            epicenter: current.epicenter,
-            input_leveler: current.input_leveler,
+            epicenter: matched.epicenter.unwrap_or(current.epicenter),
+            input_leveler: matched.input_leveler.unwrap_or(current.input_leveler),
         }
         .sanitized();
 
@@ -366,6 +366,10 @@ mod tests {
                     enabled: true,
                 }],
                 device_id: Some("dev-1".into()),
+                epicenter: None,
+                input_leveler: None,
+                limiter_enabled: None,
+                balance: None,
             })
             .unwrap();
 
@@ -414,6 +418,10 @@ mod tests {
                     enabled: true,
                 }],
                 device_id: Some("dev-1".into()),
+                epicenter: None,
+                input_leveler: None,
+                limiter_enabled: None,
+                balance: None,
             })
             .unwrap();
 

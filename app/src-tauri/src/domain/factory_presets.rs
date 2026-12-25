@@ -116,6 +116,10 @@ fn make_clean_bass_punch_preset() -> PresetDto {
             make_band("cbp-clarity", 3_500.0, 1.2, 1.00, FilterType::Peaking),
         ],
         device_id: None,
+        epicenter: None,
+        input_leveler: None,
+        limiter_enabled: None,
+        balance: None,
     }
 }
 
@@ -144,6 +148,10 @@ fn make_factory_preset(id: &str, name: &str, preamp_db: f32, gains: [f32; 10]) -
         preamp_db,
         bands: build_ten_bands(gains),
         device_id: None,
+        epicenter: None,
+        input_leveler: None,
+        limiter_enabled: None,
+        balance: None,
     }
 }
 

@@ -279,6 +279,10 @@ mod tests {
                     enabled: true,
                 }],
                 device_id: None,
+                epicenter: None,
+                input_leveler: None,
+                limiter_enabled: None,
+                balance: None,
             })
             .unwrap();
 

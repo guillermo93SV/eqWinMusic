@@ -1,14 +1,12 @@
 import { Fragment, type ReactNode } from 'react';
 import {
   Activity,
-  ArrowDownToLine,
   ChevronDown,
   ChevronRight,
   Power,
   SlidersHorizontal,
   Waves,
 } from 'lucide-react';
-import type { CaptureDeviceDto } from '../core/models/AudioTypes';
 import type {
   RackModuleId,
   SignalRackSnapshot,
@@ -17,13 +15,10 @@ import { RackBypassRailCable, RackCableConnector } from './RackCableConnector';
 
 export interface VerticalSignalRackProps {
   readonly snapshot: SignalRackSnapshot;
-  readonly captureDevices: readonly CaptureDeviceDto[];
-  readonly selectedCaptureId: string;
   readonly selectedModuleId: RackModuleId;
   readonly expandedModuleId?: RackModuleId | null;
   readonly accordionMode?: boolean;
   readonly hoveredModuleId: RackModuleId | null;
-  readonly onSelectCaptureDevice: (captureDeviceId: string) => void;
   readonly onSelectModule: (moduleId: RackModuleId) => void;
   readonly onCollapseAll?: () => void;
   readonly onHoverModule: (moduleId: RackModuleId | null) => void;
@@ -43,26 +38,24 @@ function renderModuleIcon(moduleId: RackModuleId) {
 }
 
 /**
- * Streamlined 3-Stage Studio Vertical Signal Rack ("Warm Studio Graphite & Brass"):
- * Compact single-line IN jack strip feeding Auto-Leveler -> Epicenter Bass -> EQ + Shelves
- * with animated SVG patch cables, curved side bypass arcs, and collapsible accordion mode.
+ * Pure 3-Stage Studio Vertical Signal Rack ("Warm Studio Graphite & Brass"):
+ * Auto-Leveler -> Epicenter Bass -> EQ + Shelves with animated SVG patch cables,
+ * curved side bypass arcs, and collapsible accordion mode in vertical layout.
+ * (Audio IN and OUT routing live symmetrically together in the top AudioIoBar.)
  */
 export function VerticalSignalRack({
   snapshot,
-  captureDevices,
-  selectedCaptureId,
   selectedModuleId,
   expandedModuleId = null,
   accordionMode = false,
   hoveredModuleId,
-  onSelectCaptureDevice,
   onSelectModule,
   onCollapseAll,
   onHoverModule,
   onToggleModule,
   renderInlineEditor,
 }: VerticalSignalRackProps) {
-  const { inputTerminal, modules, cables } = snapshot;
+  const { modules, cables } = snapshot;
 
   return (
     <aside
@@ -89,56 +82,14 @@ export function VerticalSignalRack({
       </div>
 
       <div className="signal-rack-rails scroll-area">
-        {/* Compact interactive single-line IN Source Selector */}
-        <div
-          className={`rack-terminal rack-terminal--compact ${
-            inputTerminal.hasActivity ? 'rack-terminal--live' : ''
-          }`}
-        >
-          <div className="rack-terminal-left">
-            <span
-              className={`rack-activity-led ${
-                inputTerminal.hasActivity ? 'rack-activity-led--on' : ''
-              }`}
-              aria-hidden="true"
-            />
-            <span className="rack-terminal-icon" aria-hidden="true">
-              <ArrowDownToLine size={12} />
-            </span>
-            <span className="rack-terminal-tag mono">{inputTerminal.label}</span>
-            {captureDevices.length > 0 ? (
-              <select
-                className="rack-input-select"
-                aria-label="Audio input capture source"
-                value={selectedCaptureId}
-                onChange={(e) => onSelectCaptureDevice(e.target.value)}
-              >
-                {captureDevices.map((dev) => (
-                  <option key={dev.id} value={dev.id}>
-                    {dev.isVirtualCable ? `★ ${dev.name} (System)` : dev.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="rack-terminal-sub">{inputTerminal.subtitle}</span>
-            )}
-          </div>
-
-          <span className="rack-readout-pill rack-terminal-readout mono">
-            {inputTerminal.readout}
-          </span>
-        </div>
-
-        {/* Cable: IN -> Auto-Leveler */}
-        {cables[0] && <RackCableConnector cable={cables[0]} />}
-
         {/* Ordered Actionable DSP Rack Modules */}
         {modules.map((mod, idx) => {
           const moduleId = mod.id as RackModuleId;
           const isExpanded = accordionMode ? expandedModuleId === moduleId : false;
           const isSelected = accordionMode ? isExpanded : selectedModuleId === moduleId;
           const isHovered = hoveredModuleId === moduleId;
-          const nextCable = cables[idx + 1];
+          // cables[0] is in->leveler; cables[idx + 1] connects modules[idx] -> modules[idx + 1]
+          const nextCable = idx < modules.length - 1 ? cables[idx + 1] : undefined;
 
           return (
             <Fragment key={mod.id}>

@@ -1,36 +1,50 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Save, Star, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Plus, Save, Star, Trash2, X } from 'lucide-react';
 import type { AudioDeviceDto, PresetDto } from '../core/models/AudioTypes';
 
 export interface PresetBarProps {
   readonly presets: readonly PresetDto[];
   readonly activePresetId: string | null;
+  readonly isModified: boolean;
   readonly currentDevice: AudioDeviceDto | null;
   readonly linkedPresetIdForDevice: string | null;
   readonly onApplyPreset: (preset: PresetDto) => void;
-  readonly onSavePreset: (name: string) => void;
+  readonly onUpdatePreset: (preset: PresetDto) => void;
+  readonly onSavePresetAs: (name: string) => void;
+  readonly onRenamePreset: (preset: PresetDto, newName: string) => void;
   readonly onDeletePreset: (presetId: string) => void;
   readonly onToggleSuperPreset: (preset: PresetDto) => void;
 }
 
+type InlineEditorMode = null | 'new' | 'rename';
+
 /**
- * Compact VST-plugin-style preset strip mounted directly inside the Signal Rack
- * workspace with grouped My Presets / Factory Presets picker, inline Save input,
- * per-device star pinning, and user preset deletion.
+ * Full-CRUD VST-style studio preset bar:
+ * - 1-click Save (overwrites active user preset in place without prompting for a name)
+ * - + New / Save As (creates a new user preset from current rack state)
+ * - Inline Rename (edits active user preset name in place)
+ * - Per-device Star pin (auto-loads preset when that speaker/headphone connects)
+ * - 2-click Delete confirmation guard for user presets
  */
 export function PresetBar({
   presets,
   activePresetId,
+  isModified,
   currentDevice,
   linkedPresetIdForDevice,
   onApplyPreset,
-  onSavePreset,
+  onUpdatePreset,
+  onSavePresetAs,
+  onRenamePreset,
   onDeletePreset,
   onToggleSuperPreset,
 }: PresetBarProps) {
-  const [savingOpen, setSavingOpen] = useState(false);
+  const [editorMode, setEditorMode] = useState<InlineEditorMode>(null);
   const [draftName, setDraftName] = useState('');
+  const [justSaved, setJustSaved] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
 
   const userPresets = useMemo(
     () => presets.filter((p) => p.category !== 'factory'),
@@ -45,31 +59,88 @@ export function PresetBar({
     () => presets.find((p) => p.id === activePresetId) ?? null,
     [presets, activePresetId],
   );
+  const isUserPreset = Boolean(activePreset && activePreset.category !== 'factory');
   const isLinkedToDevice = Boolean(
     activePreset && linkedPresetIdForDevice && activePreset.id === linkedPresetIdForDevice,
   );
-  const canDeleteActive = Boolean(activePreset && activePreset.category !== 'factory');
 
   useEffect(() => {
-    if (savingOpen) {
+    setConfirmDelete(false);
+  }, [activePresetId]);
+
+  useEffect(() => {
+    if (editorMode) {
       inputRef.current?.focus();
+      inputRef.current?.select();
     }
-  }, [savingOpen]);
+  }, [editorMode]);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flashSavedFeedback = () => {
+    setJustSaved(true);
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+    }
+    savedTimerRef.current = window.setTimeout(() => setJustSaved(false), 1600);
+  };
 
   const handleSelectChange = (presetId: string) => {
     const found = presets.find((p) => p.id === presetId);
     if (found) {
+      setConfirmDelete(false);
       onApplyPreset(found);
     }
   };
 
-  const handleConfirmSave = (e: React.FormEvent) => {
+  const handleDirectSave = () => {
+    if (!activePreset || !isUserPreset) return;
+    onUpdatePreset(activePreset);
+    flashSavedFeedback();
+  };
+
+  const openSaveAs = () => {
+    setConfirmDelete(false);
+    setDraftName(activePreset ? `${activePreset.name} (Copy)` : '');
+    setEditorMode('new');
+  };
+
+  const openRename = () => {
+    if (!activePreset || !isUserPreset) return;
+    setConfirmDelete(false);
+    setDraftName(activePreset.name);
+    setEditorMode('rename');
+  };
+
+  const handleConfirmInline = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = draftName.trim();
     if (!trimmed) return;
-    onSavePreset(trimmed);
+
+    if (editorMode === 'rename' && activePreset && isUserPreset) {
+      onRenamePreset(activePreset, trimmed);
+    } else {
+      onSavePresetAs(trimmed);
+      flashSavedFeedback();
+    }
     setDraftName('');
-    setSavingOpen(false);
+    setEditorMode(null);
+  };
+
+  const handleDeleteClick = () => {
+    if (!activePreset || !isUserPreset) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    onDeletePreset(activePreset.id);
+    setConfirmDelete(false);
   };
 
   const shortDeviceLabel = currentDevice?.name.replace(/\s*\([^)]*\)\s*/g, ' ').trim() || '';
@@ -78,19 +149,19 @@ export function PresetBar({
     <div className="preset-bar" role="region" aria-label="Studio Presets">
       <span className="preset-bar-label mono">PRESET</span>
 
-      {savingOpen ? (
-        <form className="preset-save-inline" onSubmit={handleConfirmSave}>
+      {editorMode ? (
+        <form className="preset-save-inline" onSubmit={handleConfirmInline}>
           <input
             ref={inputRef}
             type="text"
             className="preset-inline-input"
-            placeholder="Name your preset..."
-            aria-label="New preset name"
+            placeholder={editorMode === 'rename' ? 'Rename preset...' : 'New preset name...'}
+            aria-label={editorMode === 'rename' ? 'Rename preset' : 'New preset name'}
             value={draftName}
             onChange={(e) => setDraftName(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
-                setSavingOpen(false);
+                setEditorMode(null);
                 setDraftName('');
               }
             }}
@@ -99,17 +170,17 @@ export function PresetBar({
             type="submit"
             className="mini-badge-btn mini-badge-btn--active"
             disabled={!draftName.trim()}
-            aria-label="Confirm save preset"
+            aria-label={editorMode === 'rename' ? 'Confirm rename preset' : 'Confirm save new preset'}
           >
             <Check size={11} aria-hidden="true" />
-            <span>Save</span>
+            <span>{editorMode === 'rename' ? 'Rename' : 'Create'}</span>
           </button>
           <button
             type="button"
             className="icon-btn icon-btn--xs"
-            aria-label="Cancel saving preset"
+            aria-label="Cancel preset edit"
             onClick={() => {
-              setSavingOpen(false);
+              setEditorMode(null);
               setDraftName('');
             }}
           >
@@ -119,45 +190,122 @@ export function PresetBar({
       ) : (
         <>
           <select
-            className="preset-select"
-            aria-label="Select equalizer preset"
+            className={`preset-select ${isModified && activePreset ? 'preset-select--dirty' : ''}`}
+            aria-label="Select studio preset"
             value={activePreset ? activePreset.id : '__custom__'}
             onChange={(e) => handleSelectChange(e.target.value)}
           >
             {!activePreset && (
               <option value="__custom__" disabled>
-                Custom Curve (Unsaved)
+                Custom Rack (Unsaved)
               </option>
             )}
             {userPresets.length > 0 && (
               <optgroup label="My Presets">
-                {userPresets.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {preset.id === linkedPresetIdForDevice ? `★ ${preset.name}` : preset.name}
-                  </option>
-                ))}
+                {userPresets.map((preset) => {
+                  const star = preset.id === linkedPresetIdForDevice ? '★ ' : '';
+                  const dirtyDot = preset.id === activePreset?.id && isModified ? ' •' : '';
+                  return (
+                    <option key={preset.id} value={preset.id}>
+                      {`${star}${preset.name}${dirtyDot}`}
+                    </option>
+                  );
+                })}
               </optgroup>
             )}
             <optgroup label="Factory Presets">
-              {factoryPresets.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.id === linkedPresetIdForDevice ? `★ ${preset.name}` : preset.name}
-                </option>
-              ))}
+              {factoryPresets.map((preset) => {
+                const star = preset.id === linkedPresetIdForDevice ? '★ ' : '';
+                const dirtyDot = preset.id === activePreset?.id && isModified ? ' •' : '';
+                return (
+                  <option key={preset.id} value={preset.id}>
+                    {`${star}${preset.name}${dirtyDot}`}
+                  </option>
+                );
+              })}
             </optgroup>
           </select>
 
           <div className="preset-bar-actions">
-            <button
-              type="button"
-              className="mini-badge-btn"
-              aria-label="Save current curve as preset"
-              onClick={() => setSavingOpen(true)}
-            >
-              <Save size={11} aria-hidden="true" />
-              <span>Save</span>
-            </button>
+            {isUserPreset && activePreset ? (
+              <>
+                {/* 1-Click Direct Overwrite Save */}
+                <button
+                  type="button"
+                  className={`mini-badge-btn ${
+                    justSaved
+                      ? 'mini-badge-btn--sage'
+                      : isModified
+                        ? 'mini-badge-btn--active'
+                        : ''
+                  }`}
+                  disabled={!isModified && !justSaved}
+                  aria-label={`Save changes to ${activePreset.name}`}
+                  onClick={handleDirectSave}
+                >
+                  {justSaved ? (
+                    <>
+                      <Check size={11} aria-hidden="true" />
+                      <span>Saved</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save size={11} aria-hidden="true" />
+                      <span>Save</span>
+                    </>
+                  )}
+                </button>
 
+                {/* Save As New */}
+                <button
+                  type="button"
+                  className="mini-badge-btn"
+                  aria-label="Save as a new preset"
+                  onClick={openSaveAs}
+                >
+                  <Plus size={11} aria-hidden="true" />
+                  <span>New</span>
+                </button>
+
+                {/* Rename in place */}
+                <button
+                  type="button"
+                  className="icon-btn icon-btn--xs"
+                  aria-label={`Rename preset ${activePreset.name}`}
+                  onClick={openRename}
+                >
+                  <Pencil size={11} aria-hidden="true" />
+                </button>
+              </>
+            ) : (
+              /* Factory preset or unsaved custom -> Save As New */
+              <button
+                type="button"
+                className={`mini-badge-btn ${
+                  justSaved
+                    ? 'mini-badge-btn--sage'
+                    : isModified
+                      ? 'mini-badge-btn--active'
+                      : ''
+                }`}
+                aria-label="Save current rack settings as a new user preset"
+                onClick={openSaveAs}
+              >
+                {justSaved ? (
+                  <>
+                    <Check size={11} aria-hidden="true" />
+                    <span>Saved</span>
+                  </>
+                ) : (
+                  <>
+                    <Save size={11} aria-hidden="true" />
+                    <span>Save As</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {/* Pin to Output Device */}
             {currentDevice && activePreset && (
               <button
                 type="button"
@@ -181,14 +329,25 @@ export function PresetBar({
               </button>
             )}
 
-            {canDeleteActive && activePreset && (
+            {/* Delete User Preset with 2-click inline guard */}
+            {isUserPreset && activePreset && (
               <button
                 type="button"
-                className="icon-btn icon-btn--xs"
-                aria-label={`Delete preset ${activePreset.name}`}
-                onClick={() => onDeletePreset(activePreset.id)}
+                className={
+                  confirmDelete
+                    ? 'mini-badge-btn mini-badge-btn--danger'
+                    : 'icon-btn icon-btn--xs'
+                }
+                aria-label={
+                  confirmDelete
+                    ? `Confirm delete preset ${activePreset.name}`
+                    : `Delete preset ${activePreset.name}`
+                }
+                onClick={handleDeleteClick}
+                onBlur={() => setConfirmDelete(false)}
               >
-                <Trash2 size={12} aria-hidden="true" />
+                <Trash2 size={11} aria-hidden="true" />
+                {confirmDelete && <span>Confirm?</span>}
               </button>
             )}
           </div>

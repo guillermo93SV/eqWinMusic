@@ -1,34 +1,29 @@
 import { useMemo, useState, type MouseEvent } from 'react';
 import {
-  AppWindow,
   AudioWaveform,
-  Bluetooth,
-  ChevronDown,
-  ChevronUp,
-  Headphones,
   Layers,
   Minimize2,
-  Monitor,
   Power,
-  Speaker,
-  Usb,
-  Volume2,
+  Sliders,
 } from 'lucide-react';
 import type {
   ApoStatusDto,
   AudioDeviceDto,
-  AudioDeviceType,
   CaptureDeviceDto,
   EngineStatusDto,
 } from '../core/models/AudioTypes';
+import type { RackNodeState } from '../core/models/SignalRackModel';
 import { EngineRoutingHelper } from '../core/services/EngineRoutingHelper';
 import { ApoStatusBanner } from './ApoStatusBanner';
+import { AudioIoBar } from './AudioIoBar';
 
 export type WorkspaceView = 'rack' | 'mixer';
 
 export interface HeaderBarProps {
+  readonly inputTerminal: RackNodeState;
   readonly devices: readonly AudioDeviceDto[];
   readonly captureDevices: readonly CaptureDeviceDto[];
+  readonly selectedCaptureId: string;
   readonly selectedDeviceId: string;
   readonly enabled: boolean;
   readonly apoStatus: ApoStatusDto | null;
@@ -37,6 +32,7 @@ export interface HeaderBarProps {
   readonly isTauri: boolean;
   readonly workspaceView: WorkspaceView;
   readonly onSelectWorkspaceView: (view: WorkspaceView) => void;
+  readonly onSelectCaptureDevice: (captureDeviceId: string) => void;
   readonly onSelectDevice: (deviceId: string) => void;
   readonly onToggleEnabled: () => void;
   readonly onToggleAutostart: (enabled: boolean) => Promise<void>;
@@ -54,26 +50,16 @@ const WORKSPACE_TABS: readonly { id: WorkspaceView; label: string }[] = [
   { id: 'mixer', label: 'App Mixer' },
 ];
 
-function renderDeviceIcon(type: AudioDeviceType) {
-  switch (type) {
-    case 'bluetooth':
-      return <Bluetooth size={14} aria-hidden="true" />;
-    case 'headphones':
-      return <Headphones size={14} aria-hidden="true" />;
-    case 'speakers':
-      return <Speaker size={14} aria-hidden="true" />;
-    case 'hdmi':
-      return <Monitor size={14} aria-hidden="true" />;
-    case 'usb':
-      return <Usb size={14} aria-hidden="true" />;
-    default:
-      return <Volume2 size={14} aria-hidden="true" />;
-  }
-}
-
+/**
+ * Clean 2-tier Studio Console Header ("Warm Studio Graphite & Brass"):
+ * Tier 1: Brand + 2-tab workspace switch + Master Power + Tray minimize.
+ * Tier 2: Symmetrical Hardware Audio I/O Patch Strip (IN -> DSP LIVE -> OUT).
+ */
 export function HeaderBar({
+  inputTerminal,
   devices,
   captureDevices,
+  selectedCaptureId,
   selectedDeviceId,
   enabled,
   apoStatus,
@@ -82,6 +68,7 @@ export function HeaderBar({
   isTauri,
   workspaceView,
   onSelectWorkspaceView,
+  onSelectCaptureDevice,
   onSelectDevice,
   onToggleEnabled,
   onToggleAutostart,
@@ -97,94 +84,64 @@ export function HeaderBar({
     [devices],
   );
   const resolvedDeviceId = useMemo(
-    () => EngineRoutingHelper.resolveSelectedOutputId(headerDevices, engineStatus, selectedDeviceId),
+    () =>
+      EngineRoutingHelper.resolveSelectedOutputId(headerDevices, engineStatus, selectedDeviceId),
     [headerDevices, engineStatus, selectedDeviceId],
   );
-  const activeDevice = headerDevices.find((d) => d.id === resolvedDeviceId) ?? headerDevices[0];
 
   const handleDragMouseDown = (event: MouseEvent<HTMLElement>) => {
     if (!isTauri || event.button !== 0) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest('button, select, input, a, label, nav')) return;
+    if (target?.closest('button, select, input, a, label')) return;
     event.preventDefault();
     onStartDrag();
   };
 
-  const pillState = EngineRoutingHelper.getStatusPillState(engineStatus, apoStatus);
-  const pillClass =
-    pillState.variant === 'live'
-      ? 'apo-pill apo-pill--active'
-      : pillState.variant === 'sleep'
-        ? 'apo-pill apo-pill--sleep'
-        : 'apo-pill apo-pill--standby';
-
   return (
-    <header className="studio-header-stack">
-      <div className="studio-header-bar" onMouseDown={handleDragMouseDown}>
-        {/* Left: Brand Lockup + Live Routing Status Pill */}
+    <header className="studio-header">
+      <div
+        className="studio-header-bar"
+        data-tauri-drag-region
+        onMouseDown={handleDragMouseDown}
+      >
+        {/* Left: Brand Lockup */}
         <div className="studio-header-left">
-          <div className="brand-lockup">
-            <div className="brand-badge" aria-hidden="true">
-              <AudioWaveform size={15} strokeWidth={2.2} />
+          <div className="brand-lockup" data-tauri-drag-region>
+            <div className="brand-badge" aria-hidden="true" data-tauri-drag-region>
+              <AudioWaveform size={16} strokeWidth={2.2} />
             </div>
-            <span className="brand-title">eqWinMusic</span>
+            <div className="brand-title" data-tauri-drag-region>
+              eqWinMusic
+            </div>
           </div>
-
-          <button
-            type="button"
-            className={pillClass}
-            aria-expanded={routingOpen}
-            aria-controls="apo-status-disclosure"
-            aria-label={`DSP routing status: ${pillState.label}. Open routing settings`}
-            onClick={() => setRoutingOpen((prev) => !prev)}
-          >
-            <span className="apo-pill-dot" aria-hidden="true" />
-            <span>{pillState.label}</span>
-            {routingOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
-          </button>
         </div>
 
-        {/* Center: Clean 2-Tab Top Navigation */}
-        <nav className="workspace-nav" role="tablist" aria-label="Workspace views">
-          {WORKSPACE_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={workspaceView === tab.id}
-              className={`workspace-pill ${
-                workspaceView === tab.id ? 'workspace-pill--active' : ''
-              }`}
-              onClick={() => onSelectWorkspaceView(tab.id)}
-            >
-              {tab.id === 'rack' ? (
-                <Layers size={13} aria-hidden="true" />
-              ) : (
-                <AppWindow size={13} aria-hidden="true" />
-              )}
-              <span>{tab.label}</span>
-            </button>
-          ))}
+        {/* Center: Clean 2-Tab Navigation */}
+        <nav className="workspace-nav" role="tablist" aria-label="Primary studio workspace">
+          {WORKSPACE_TABS.map((tab) => {
+            const isActive = workspaceView === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`workspace-pill ${isActive ? 'workspace-pill--active' : ''}`}
+                onClick={() => onSelectWorkspaceView(tab.id)}
+              >
+                {tab.id === 'rack' ? (
+                  <Layers size={12} aria-hidden="true" />
+                ) : (
+                  <Sliders size={12} aria-hidden="true" />
+                )}
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </nav>
 
-        {/* Right: Output Device Dropdown + Global Power + Hide to Tray */}
+        {/* Right: Master Power & Hide-to-Tray */}
         <div className="studio-header-right">
-          <label className="device-select-wrap">
-            {renderDeviceIcon(activeDevice?.deviceType ?? 'unknown')}
-            <select
-              className="device-select"
-              aria-label="Physical output audio device"
-              value={resolvedDeviceId}
-              onChange={(e) => onSelectDevice(e.target.value)}
-            >
-              {headerDevices.map((device) => (
-                <option key={device.id} value={device.id}>
-                  {device.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
           <button
             type="button"
             role="switch"
@@ -210,6 +167,22 @@ export function HeaderBar({
           )}
         </div>
       </div>
+
+      {/* Symmetrical IN -> DSP LIVE -> OUT Patch Strip */}
+      <AudioIoBar
+        inputTerminal={inputTerminal}
+        captureDevices={captureDevices}
+        selectedCaptureId={selectedCaptureId}
+        outputDevices={headerDevices}
+        selectedOutputId={resolvedDeviceId}
+        apoStatus={apoStatus}
+        engineStatus={engineStatus}
+        isTauri={isTauri}
+        routingOpen={routingOpen}
+        onSelectCaptureDevice={onSelectCaptureDevice}
+        onSelectOutputDevice={onSelectDevice}
+        onToggleRoutingDrawer={() => setRoutingOpen((prev) => !prev)}
+      />
 
       {routingOpen && (
         <ApoStatusBanner

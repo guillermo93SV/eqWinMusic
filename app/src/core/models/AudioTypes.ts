@@ -138,6 +138,10 @@ export interface PresetDto {
   preampDb: number;
   bands: EqBandDto[];
   deviceId?: string | null;
+  epicenter?: EpicenterDto;
+  inputLeveler?: InputLevelerDto;
+  limiterEnabled?: boolean;
+  balance?: number;
 }
 
 export interface AutoEqProfileEntry {

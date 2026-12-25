@@ -134,7 +134,6 @@ export class EqProfileModel {
 
     return new EqProfileModel({
       ...this.toDto(),
-      activePresetId: null,
       bands: nextBands.map((b) => b.toDto()),
     });
   }
@@ -169,7 +168,6 @@ export class EqProfileModel {
       return new EqProfileModel({
         ...this.toDto(),
         mode: 'expert',
-        activePresetId: null,
         bands: seededBands.map((b) => b.toDto()),
       });
     }
@@ -183,7 +181,6 @@ export class EqProfileModel {
     return new EqProfileModel({
       ...this.toDto(),
       mode: newMode,
-      activePresetId: null,
       bands: [...templateBands, ...activeAuxBands].map((b) => b.toDto()),
     });
   }
@@ -215,7 +212,6 @@ export class EqProfileModel {
 
     return new EqProfileModel({
       ...this.toDto(),
-      activePresetId: null,
       bands: updated.map((b) => b.toDto()),
     });
   }
@@ -237,7 +233,6 @@ export class EqProfileModel {
     return new EqProfileModel({
       ...this.toDto(),
       mode: 'expert',
-      activePresetId: null,
       bands: nextBands.map((b) => b.toDto()),
     });
   }
@@ -248,7 +243,6 @@ export class EqProfileModel {
     if (filtered.length === this.bands.length) return this;
     return new EqProfileModel({
       ...this.toDto(),
-      activePresetId: null,
       bands: filtered.map((b) => b.toDto()),
     });
   }
@@ -259,7 +253,6 @@ export class EqProfileModel {
       .map((band) => band.resetGain().toDto());
     return new EqProfileModel({
       ...this.toDto(),
-      activePresetId: 'factory-flat',
       bands: resetList,
     });
   }
@@ -271,6 +264,12 @@ export class EqProfileModel {
       preampDb: preset.preampDb,
       activePresetId: preset.id,
       bands: preset.bands.map((b) => EqBandModel.fromDto(b).toDto()),
+      epicenter: preset.epicenter ? EpicenterModel.normalize(preset.epicenter) : this.epicenter,
+      inputLeveler: preset.inputLeveler
+        ? InputLevelerModel.normalize(preset.inputLeveler)
+        : this.inputLeveler,
+      limiterEnabled: preset.limiterEnabled ?? this.limiterEnabled,
+      balance: preset.balance ?? this.balance,
     });
   }
 

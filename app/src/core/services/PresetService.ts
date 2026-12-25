@@ -154,6 +154,10 @@ export class PresetService {
       preampDb: profile.preampDb,
       bands: profile.bands.map((b) => b.toDto()),
       deviceId,
+      epicenter: { ...profile.epicenter },
+      inputLeveler: { ...profile.inputLeveler },
+      limiterEnabled: profile.limiterEnabled,
+      balance: profile.balance,
     };
 
     if (deviceId) {
@@ -161,6 +165,104 @@ export class PresetService {
     }
 
     return this.gateway.savePreset(dto);
+  }
+
+  /**
+   * Overwrites an existing user preset in place, preserving its ID, name, and device link
+   * while saving the complete studio rack state (EQ, shelves, Epicenter, Auto-Leveler, Limiter).
+   */
+  async updateUserPreset(
+    existing: PresetDto,
+    profile: EqProfileModel,
+  ): Promise<PresetDto> {
+    if (existing.category === 'factory') {
+      return this.saveUserPreset(`${existing.name} (Custom)`, profile, null);
+    }
+    const updated: PresetDto = {
+      ...structuredClone(existing),
+      mode: profile.mode,
+      preampDb: profile.preampDb,
+      bands: profile.bands.map((b) => b.toDto()),
+      epicenter: { ...profile.epicenter },
+      inputLeveler: { ...profile.inputLeveler },
+      limiterEnabled: profile.limiterEnabled,
+      balance: profile.balance,
+    };
+    return this.gateway.savePreset(updated);
+  }
+
+  /** Renames an existing user preset in place without altering its ID or DSP curve. */
+  async renameUserPreset(existing: PresetDto, newName: string): Promise<PresetDto> {
+    const cleanName = newName.trim();
+    if (!cleanName || existing.category === 'factory') {
+      return existing;
+    }
+    const renamed: PresetDto = {
+      ...structuredClone(existing),
+      name: cleanName,
+    };
+    return this.gateway.savePreset(renamed);
+  }
+
+  /** Returns true when the live DSP profile differs from the currently loaded preset snapshot. */
+  static isProfileModified(profile: EqProfileModel, preset: PresetDto | null): boolean {
+    if (!preset) return true;
+    if (profile.mode !== preset.mode) return true;
+    if (Math.abs(profile.preampDb - preset.preampDb) > 0.05) return true;
+
+    const currentBands = profile.bands;
+    if (currentBands.length !== preset.bands.length) return true;
+    for (let i = 0; i < currentBands.length; i++) {
+      const a = currentBands[i];
+      const b = preset.bands[i];
+      if (
+        a.filterType !== b.filterType ||
+        a.enabled !== b.enabled ||
+        a.channelMask !== b.channelMask ||
+        Math.abs(a.frequencyHz - b.frequencyHz) > 0.5 ||
+        Math.abs(a.gainDb - b.gainDb) > 0.05 ||
+        Math.abs(a.qFactor - b.qFactor) > 0.02
+      ) {
+        return true;
+      }
+    }
+
+    if (preset.limiterEnabled !== undefined && profile.limiterEnabled !== preset.limiterEnabled) {
+      return true;
+    }
+    if (preset.balance !== undefined && Math.abs(profile.balance - preset.balance) > 0.01) {
+      return true;
+    }
+    if (preset.epicenter) {
+      const ep = profile.epicenter;
+      const pe = preset.epicenter;
+      if (
+        ep.enabled !== pe.enabled ||
+        Math.abs(ep.intensity - pe.intensity) > 0.5 ||
+        Math.abs(ep.sweepHz - pe.sweepHz) > 0.5 ||
+        Math.abs(ep.wide - pe.wide) > 0.02 ||
+        Math.abs(ep.pfmSubsonicHz - pe.pfmSubsonicHz) > 0.5 ||
+        (pe.levelerEnabled !== undefined && ep.levelerEnabled !== pe.levelerEnabled) ||
+        (pe.outputCeilingDb !== undefined &&
+          Math.abs((ep.outputCeilingDb ?? -3) - pe.outputCeilingDb) > 0.05)
+      ) {
+        return true;
+      }
+    }
+    if (preset.inputLeveler) {
+      const lv = profile.inputLeveler;
+      const pl = preset.inputLeveler;
+      if (
+        lv.enabled !== pl.enabled ||
+        lv.speed !== pl.speed ||
+        Math.abs(lv.targetDbfs - pl.targetDbfs) > 0.1 ||
+        Math.abs(lv.maxBoostDb - pl.maxBoostDb) > 0.1
+      ) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   async deleteUserPreset(presetId: string): Promise<void> {

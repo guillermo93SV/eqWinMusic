@@ -401,11 +401,38 @@ export function App() {
     commitProfile(profile.applyPreset(saved));
   };
 
+  const handleUpdatePreset = async (existing: PresetDto) => {
+    const updated = await presetService.updateUserPreset(existing, profile);
+    setPresets(await presetService.listAllPresets());
+    commitProfile(profile.applyPreset(updated));
+  };
+
+  const handleRenamePreset = async (existing: PresetDto, newName: string) => {
+    const renamed = await presetService.renameUserPreset(existing, newName);
+    setPresets(await presetService.listAllPresets());
+    if (profile.activePresetId === existing.id) {
+      commitProfile(
+        EqProfileModel.fromDto({
+          ...profile.toDto(),
+          activePresetId: renamed.id,
+        }),
+      );
+    }
+  };
+
   const handleDeletePreset = async (presetId: string) => {
     await presetService.deleteUserPreset(presetId);
     setPresets(await presetService.listAllPresets());
     if (linkedPresetIdForDevice === presetId) {
       setLinkedPresetIdForDevice(null);
+    }
+    if (profile.activePresetId === presetId) {
+      commitProfile(
+        EqProfileModel.fromDto({
+          ...profile.toDto(),
+          activePresetId: null,
+        }),
+      );
     }
   };
 
@@ -468,14 +495,26 @@ export function App() {
     hoveredModuleId ??
     (isNarrowLayout ? expandedNarrowModuleId : selectedModuleId);
 
+  const activePreset = useMemo(
+    () => presets.find((p) => p.id === profile.activePresetId) ?? null,
+    [presets, profile.activePresetId],
+  );
+  const isPresetModified = useMemo(
+    () => PresetService.isProfileModified(profile, activePreset),
+    [profile, activePreset],
+  );
+
   const presetStrip = (
     <PresetBar
       presets={presets}
       activePresetId={profile.activePresetId}
+      isModified={isPresetModified}
       currentDevice={currentDevice}
       linkedPresetIdForDevice={linkedPresetIdForDevice}
       onApplyPreset={handleApplyPreset}
-      onSavePreset={(name) => void handleSavePreset(name)}
+      onUpdatePreset={(preset) => void handleUpdatePreset(preset)}
+      onSavePresetAs={(name) => void handleSavePreset(name)}
+      onRenamePreset={(preset, newName) => void handleRenamePreset(preset, newName)}
       onDeletePreset={(id) => void handleDeletePreset(id)}
       onToggleSuperPreset={(p) => void handleToggleSuperPreset(p)}
     />
@@ -540,8 +579,10 @@ export function App() {
   return (
     <main className={`studio-shell ${profile.bypass ? 'popover-shell--bypassed' : ''}`}>
       <HeaderBar
+        inputTerminal={rackSnapshot.inputTerminal}
         devices={devices}
         captureDevices={captureDevices}
+        selectedCaptureId={resolvedCaptureId}
         selectedDeviceId={resolvedDeviceId}
         enabled={!profile.bypass}
         apoStatus={apoStatus}
@@ -550,6 +591,7 @@ export function App() {
         isTauri={isTauri}
         workspaceView={workspaceView}
         onSelectWorkspaceView={setWorkspaceView}
+        onSelectCaptureDevice={(id) => void handleSelectCaptureDevice(id)}
         onSelectDevice={(id) => void handleSelectDevice(id)}
         onToggleEnabled={() => commitProfile(profile.withBypass(!profile.bypass))}
         onToggleAutostart={handleToggleAutostart}
@@ -567,13 +609,10 @@ export function App() {
               <div className="studio-narrow-viz">{masterVisualizer}</div>
               <VerticalSignalRack
                 snapshot={rackSnapshot}
-                captureDevices={captureDevices}
-                selectedCaptureId={resolvedCaptureId}
                 selectedModuleId={selectedModuleId}
                 expandedModuleId={expandedNarrowModuleId}
                 accordionMode
                 hoveredModuleId={hoveredModuleId}
-                onSelectCaptureDevice={(id) => void handleSelectCaptureDevice(id)}
                 onSelectModule={handleToggleNarrowModule}
                 onCollapseAll={() => setExpandedNarrowModuleId(null)}
                 onHoverModule={setHoveredModuleId}
@@ -585,11 +624,8 @@ export function App() {
             <div className="studio-console-grid">
               <VerticalSignalRack
                 snapshot={rackSnapshot}
-                captureDevices={captureDevices}
-                selectedCaptureId={resolvedCaptureId}
                 selectedModuleId={selectedModuleId}
                 hoveredModuleId={hoveredModuleId}
-                onSelectCaptureDevice={(id) => void handleSelectCaptureDevice(id)}
                 onSelectModule={setSelectedModuleId}
                 onHoverModule={setHoveredModuleId}
                 onToggleModule={handleToggleRackModule}
