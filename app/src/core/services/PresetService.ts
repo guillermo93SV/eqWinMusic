@@ -159,6 +159,7 @@ export class PresetService {
       autoLoudness: { ...profile.autoLoudness },
       stereoStage: { ...profile.stereoStage },
       limiterEnabled: profile.limiterEnabled,
+      limiterCeilingDb: profile.limiterCeilingDb,
       balance: profile.balance,
     };
 
@@ -190,6 +191,7 @@ export class PresetService {
       autoLoudness: { ...profile.autoLoudness },
       stereoStage: { ...profile.stereoStage },
       limiterEnabled: profile.limiterEnabled,
+      limiterCeilingDb: profile.limiterCeilingDb,
       balance: profile.balance,
     };
     return this.gateway.savePreset(updated);
@@ -242,6 +244,12 @@ export class PresetService {
     }
 
     if (preset.limiterEnabled !== undefined && profile.limiterEnabled !== preset.limiterEnabled) {
+      return true;
+    }
+    if (
+      preset.limiterCeilingDb !== undefined &&
+      Math.abs(profile.limiterCeilingDb - preset.limiterCeilingDb) > 0.05
+    ) {
       return true;
     }
     if (preset.balance !== undefined && Math.abs(profile.balance - preset.balance) > 0.01) {

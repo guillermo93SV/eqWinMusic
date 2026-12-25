@@ -48,6 +48,9 @@ export interface AuxPassFilterPatch {
  */
 export class EqProfileModel {
   static readonly MAX_EXPERT_BANDS = 32;
+  static readonly MIN_LIMITER_CEILING_DB = -12.0;
+  static readonly MAX_LIMITER_CEILING_DB = -0.2;
+  static readonly DEFAULT_LIMITER_CEILING_DB = -0.2;
   static readonly AUX_LOW_BAND_ID = AUX_LOW_BAND_ID;
   static readonly AUX_HIGH_BAND_ID = AUX_HIGH_BAND_ID;
   static readonly AUX_HPF_BAND_ID = AUX_HPF_BAND_ID;
@@ -60,6 +63,7 @@ export class EqProfileModel {
   readonly preampDb: number;
   readonly balance: number;
   readonly limiterEnabled: boolean;
+  readonly limiterCeilingDb: number;
   readonly mode: EqMode;
   readonly activePresetId: string | null;
   readonly bands: readonly EqBandModel[];
@@ -76,6 +80,17 @@ export class EqProfileModel {
     );
     this.balance = AudioMath.round(AudioMath.clamp(dto.balance, -1, 1), 3);
     this.limiterEnabled = Boolean(dto.limiterEnabled);
+    const rawCeiling = dto.limiterCeilingDb;
+    this.limiterCeilingDb = AudioMath.round(
+      AudioMath.clamp(
+        typeof rawCeiling === 'number' && Number.isFinite(rawCeiling)
+          ? rawCeiling
+          : EqProfileModel.DEFAULT_LIMITER_CEILING_DB,
+        EqProfileModel.MIN_LIMITER_CEILING_DB,
+        EqProfileModel.MAX_LIMITER_CEILING_DB,
+      ),
+      1,
+    );
     this.mode = dto.mode;
     this.activePresetId = dto.activePresetId ?? null;
     const rawBands = dto.mode === 'advanced' ? upgradeLegacyAdvancedBands(dto.bands) : dto.bands;
@@ -225,6 +240,10 @@ export class EqProfileModel {
     return new EqProfileModel({ ...this.toDto(), limiterEnabled });
   }
 
+  withLimiterCeilingDb(limiterCeilingDb: number): EqProfileModel {
+    return new EqProfileModel({ ...this.toDto(), limiterCeilingDb });
+  }
+
   updateBand(bandId: string, updater: (band: EqBandModel) => EqBandModel): EqProfileModel {
     let changed = false;
     const updated = this.bands.map((band) => {
@@ -299,6 +318,7 @@ export class EqProfileModel {
         ? StereoStageModel.normalize(preset.stereoStage)
         : this.stereoStage,
       limiterEnabled: preset.limiterEnabled ?? this.limiterEnabled,
+      limiterCeilingDb: preset.limiterCeilingDb ?? this.limiterCeilingDb,
       balance: preset.balance ?? this.balance,
     });
   }
@@ -318,6 +338,7 @@ export class EqProfileModel {
       preampDb: this.preampDb,
       balance: this.balance,
       limiterEnabled: this.limiterEnabled,
+      limiterCeilingDb: this.limiterCeilingDb,
       mode: this.mode,
       activePresetId: this.activePresetId,
       bands: this.bands.map((b) => b.toDto()),

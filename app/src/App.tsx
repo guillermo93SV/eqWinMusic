@@ -219,14 +219,20 @@ export function App() {
         }
       });
 
+      const unsubVolume = await gateway.subscribeToMasterVolumeChanged((nextVol) => {
+        if (!active) return;
+        setMasterVolume(nextVol);
+      });
+
       if (!active) {
         unsubDevices();
         unsubDsp();
         unsubEngine();
+        unsubVolume();
         spectrumController.stop();
         return;
       }
-      unsubs.push(unsubDevices, unsubDsp, unsubEngine);
+      unsubs.push(unsubDevices, unsubDsp, unsubEngine, unsubVolume);
     }
 
     void bootstrap();
@@ -667,6 +673,7 @@ export function App() {
       inputLevelerEnabled={profile.inputLeveler.enabled}
       inputLevelerGainDb={engineStatus?.inputLevelerGainDb ?? 0}
       limiterEnabled={profile.limiterEnabled}
+      limiterCeilingDb={profile.limiterCeilingDb}
       limiterGainReductionDb={engineStatus?.limiterGainReductionDb ?? 0}
       engineActive={isEngineActive}
       bypass={profile.bypass}
@@ -682,6 +689,9 @@ export function App() {
       onChangeBalance={(bal) => commitProfile(profile.withBalance(bal))}
       onChangePreampDb={(db) => commitProfile(profile.withPreampDb(db))}
       onToggleLimiter={() => commitProfile(profile.withLimiterEnabled(!profile.limiterEnabled))}
+      onChangeLimiterCeilingDb={(db) =>
+        commitProfile(profile.withLimiterCeilingDb(db).withLimiterEnabled(true))
+      }
       onApplyAutoPreamp={() => commitProfile(profile.withPreampDb(suggestedPreampDb))}
       onChangeAutoLoudness={(patch) => commitProfile(profile.withAutoLoudness(patch))}
     />

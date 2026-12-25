@@ -34,6 +34,7 @@ export interface MasterOutputVisualizerProps {
   readonly inputLevelerEnabled: boolean;
   readonly inputLevelerGainDb: number;
   readonly limiterEnabled: boolean;
+  readonly limiterCeilingDb: number;
   readonly limiterGainReductionDb: number;
   readonly engineActive: boolean;
   readonly bypass: boolean;
@@ -49,12 +50,15 @@ export interface MasterOutputVisualizerProps {
   readonly onChangeBalance: (balance: number) => void;
   readonly onChangePreampDb: (preampDb: number) => void;
   readonly onToggleLimiter: () => void;
+  readonly onChangeLimiterCeilingDb: (ceilingDb: number) => void;
   readonly onApplyAutoPreamp: () => void;
   readonly onChangeAutoLoudness: (patch: Partial<AutoLoudnessDto>) => void;
 }
 
 const PREAMP_MIN = -18;
 const PREAMP_MAX = 12;
+const LIMITER_CEILING_MIN = -12;
+const LIMITER_CEILING_MAX = -0.2;
 
 /**
  * Unified 60 fps Master Output Stage ("Warm Studio Graphite & Brass"):
@@ -74,6 +78,7 @@ export function MasterOutputVisualizer({
   inputLevelerEnabled,
   inputLevelerGainDb,
   limiterEnabled,
+  limiterCeilingDb,
   limiterGainReductionDb,
   engineActive,
   bypass,
@@ -89,6 +94,7 @@ export function MasterOutputVisualizer({
   onChangeBalance,
   onChangePreampDb,
   onToggleLimiter,
+  onChangeLimiterCeilingDb,
   onApplyAutoPreamp,
   onChangeAutoLoudness,
 }: MasterOutputVisualizerProps) {
@@ -220,10 +226,10 @@ export function MasterOutputVisualizer({
     suggestedPreampDb < -0.2 && Math.abs(preampDb - suggestedPreampDb) > 0.3;
 
   const grAbs = Math.abs(limiterGainReductionDb);
-  const grPercent =
-    engineActive && limiterEnabled
-      ? OutputMeterMath.gainReductionToPercent(limiterGainReductionDb)
-      : 0;
+  const clampedCeiling = AudioMath.clamp(limiterCeilingDb, LIMITER_CEILING_MIN, LIMITER_CEILING_MAX);
+  const ceilingProgress = `${
+    ((clampedCeiling - LIMITER_CEILING_MIN) / (LIMITER_CEILING_MAX - LIMITER_CEILING_MIN)) * 100
+  }%`;
   const isLimitingActive = engineActive && limiterEnabled && grAbs >= 0.1;
   const formattedGr = `GR -${grAbs < 0.05 ? '0.0' : grAbs.toFixed(1)} dB`;
 
@@ -439,19 +445,24 @@ export function MasterOutputVisualizer({
             onClick={onToggleLimiter}
           >
             <ShieldCheck size={11} aria-hidden="true" />
-            <span>Master Limiter {limiterEnabled ? 'ON' : 'OFF'}</span>
+            <span>Limiter {limiterEnabled ? 'ON' : 'OFF'}</span>
           </button>
 
-          <div
-            className="gr-meter-track master-gr-track"
-            role="meter"
-            aria-label="Master limiter gain reduction"
-            aria-valuemin={-12}
-            aria-valuemax={0}
-            aria-valuenow={-grAbs}
-          >
-            <div className="gr-meter-fill" style={{ width: `${grPercent}%` }} />
-          </div>
+          <input
+            type="range"
+            min={LIMITER_CEILING_MIN}
+            max={LIMITER_CEILING_MAX}
+            step={0.1}
+            value={clampedCeiling}
+            aria-label="Master limiter output ceiling in dBFS"
+            aria-valuetext={`${clampedCeiling.toFixed(1)} dB`}
+            className={`eq-range ${limiterEnabled ? '' : 'eq-range--muted'}`}
+            style={{ '--slider-progress': ceilingProgress } as CSSProperties}
+            onChange={(e) => onChangeLimiterCeilingDb(Number(e.target.value))}
+            onDoubleClick={() => onChangeLimiterCeilingDb(-0.2)}
+          />
+
+          <span className="value-pill mono inline-pill">{clampedCeiling.toFixed(1)} dB</span>
 
           <span className={`gr-badge mono ${isLimitingActive ? 'gr-badge--active' : ''}`}>
             {formattedGr}

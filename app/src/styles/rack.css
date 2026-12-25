@@ -1289,9 +1289,9 @@
 
 .master-limiter-cell {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(56px, 1fr) auto auto;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 

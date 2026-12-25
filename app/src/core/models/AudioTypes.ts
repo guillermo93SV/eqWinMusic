@@ -135,6 +135,7 @@ export interface DspStateDto {
   preampDb: number;
   balance: number;
   limiterEnabled: boolean;
+  limiterCeilingDb?: number;
   mode: EqMode;
   activePresetId: string | null;
   bands: EqBandDto[];
@@ -159,6 +160,7 @@ export interface PresetDto {
   autoLoudness?: AutoLoudnessDto;
   stereoStage?: StereoStageDto;
   limiterEnabled?: boolean;
+  limiterCeilingDb?: number;
   balance?: number;
 }
 

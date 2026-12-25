@@ -284,6 +284,7 @@ mod tests {
                 auto_loudness: None,
                 stereo_stage: None,
                 limiter_enabled: None,
+                limiter_ceiling_db: None,
                 balance: None,
             })
             .unwrap();

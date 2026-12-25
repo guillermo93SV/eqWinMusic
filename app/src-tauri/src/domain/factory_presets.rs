@@ -127,6 +127,7 @@ fn make_clean_bass_punch_preset() -> PresetDto {
         auto_loudness: None,
         stereo_stage: None,
         limiter_enabled: None,
+        limiter_ceiling_db: None,
         balance: None,
     }
 }
@@ -161,6 +162,7 @@ fn make_factory_preset(id: &str, name: &str, preamp_db: f32, gains: [f32; 10]) -
         auto_loudness: None,
         stereo_stage: None,
         limiter_enabled: None,
+        limiter_ceiling_db: None,
         balance: None,
     }
 }

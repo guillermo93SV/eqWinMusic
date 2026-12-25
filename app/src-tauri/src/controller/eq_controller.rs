@@ -142,7 +142,9 @@ impl EqController {
             preamp_db: matched.preamp_db,
             balance: matched.balance.unwrap_or(current.balance),
             limiter_enabled: matched.limiter_enabled.unwrap_or(current.limiter_enabled),
-            limiter_ceiling_db: current.limiter_ceiling_db,
+            limiter_ceiling_db: matched
+                .limiter_ceiling_db
+                .unwrap_or(current.limiter_ceiling_db),
             mode: matched.mode,
             active_preset_id: Some(matched.id),
             bands: matched.bands,
@@ -373,6 +375,7 @@ mod tests {
                 auto_loudness: None,
                 stereo_stage: None,
                 limiter_enabled: None,
+                limiter_ceiling_db: None,
                 balance: None,
             })
             .unwrap();
@@ -427,6 +430,7 @@ mod tests {
                 auto_loudness: None,
                 stereo_stage: None,
                 limiter_enabled: None,
+                limiter_ceiling_db: None,
                 balance: None,
             })
             .unwrap();

@@ -67,13 +67,19 @@ describe('EqProfileModel', () => {
     expect(suggested).toBeGreaterThanOrEqual(-6.2);
   });
 
-  it('clamps balance and preamp values cleanly', () => {
+  it('clamps balance, preamp, and master limiter ceiling values cleanly', () => {
     const profile = EqProfileModel.createDefault('basic')
       .withBalance(5)
-      .withPreampDb(50);
+      .withPreampDb(50)
+      .withLimiterCeilingDb(-30);
 
     expect(profile.balance).toBe(1);
     expect(profile.preampDb).toBe(12);
+    expect(profile.limiterCeilingDb).toBe(-12);
+
+    const raised = profile.withLimiterCeilingDb(5);
+    expect(raised.limiterCeilingDb).toBe(-0.2);
+    expect(raised.toDto().limiterCeilingDb).toBe(-0.2);
   });
 
   it('combines High-Pass and Low-Pass aux filters with 10-Band EQ and resets cleanly', () => {
