@@ -6,30 +6,19 @@ import type { EpicenterDto, EqBandDto } from '../core/models/AudioTypes';
 import { EqBandModel } from '../core/models/EqBandModel';
 import { EqProfileModel } from '../core/models/EqProfileModel';
 import { CanvasPlotRenderer } from '../core/rendering/CanvasPlotRenderer';
-import type {
-  LiveSpectrumController,
-  SpectrumBadgeLabel,
-} from '../core/services/LiveSpectrumController';
+import type { LiveSpectrumController } from '../core/services/LiveSpectrumController';
 import { BandInspector } from './BandInspector';
-import { PeakMeterOverlay } from './PeakMeterOverlay';
 
 export interface ParametricEqCanvasProps {
   readonly bands: readonly EqBandDto[];
   readonly bypass: boolean;
   readonly epicenter?: EpicenterDto;
   readonly spectrumController: LiveSpectrumController;
+  readonly embedded?: boolean;
   readonly onUpdateBand: (bandId: string, patch: Partial<EqBandDto>) => void;
   readonly onAddBand: (partial?: Partial<EqBandDto>) => void;
   readonly onRemoveBand: (bandId: string) => void;
   readonly onResetAll: () => void;
-}
-
-interface MeterState {
-  peakLeft: number;
-  peakRight: number;
-  peakHoldLeft: number;
-  peakHoldRight: number;
-  badgeLabel: SpectrumBadgeLabel;
 }
 
 export function ParametricEqCanvas({
@@ -37,6 +26,7 @@ export function ParametricEqCanvas({
   bypass,
   epicenter,
   spectrumController,
+  embedded = false,
   onUpdateBand,
   onAddBand,
   onRemoveBand,
@@ -48,13 +38,6 @@ export function ParametricEqCanvas({
 
   const [selectedBandId, setSelectedBandId] = useState<string | null>(bands[0]?.id ?? null);
   const [hoveredBandId, setHoveredBandId] = useState<string | null>(null);
-  const [meters, setMeters] = useState<MeterState>({
-    peakLeft: 0,
-    peakRight: 0,
-    peakHoldLeft: 0,
-    peakHoldRight: 0,
-    badgeLabel: spectrumController.getSnapshot().badgeLabel,
-  });
 
   const stateRef = useRef({ bands, bypass, epicenter, selectedBandId, hoveredBandId });
   stateRef.current = { bands, bypass, epicenter, selectedBandId, hoveredBandId };
@@ -76,13 +59,12 @@ export function ParametricEqCanvas({
     rendererRef.current = renderer;
 
     let frameId = 0;
-    let lastMeterSync = 0;
 
     const draw = (now: number) => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const rect = canvas.getBoundingClientRect();
       const width = Math.max(260, Math.round(rect.width));
-      const height = Math.max(180, Math.round(rect.height));
+      const height = Math.max(168, Math.round(rect.height));
 
       if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
         canvas.width = Math.round(width * dpr);
@@ -104,17 +86,6 @@ export function ParametricEqCanvas({
         spectrumBins: snapshot.bins,
         epicenter: cur.epicenter,
       });
-
-      if (now - lastMeterSync >= 50) {
-        lastMeterSync = now;
-        setMeters({
-          peakLeft: snapshot.peakLeft,
-          peakRight: snapshot.peakRight,
-          peakHoldLeft: snapshot.peakHoldLeft,
-          peakHoldRight: snapshot.peakHoldRight,
-          badgeLabel: snapshot.badgeLabel,
-        });
-      }
 
       frameId = requestAnimationFrame(draw);
     };
@@ -199,10 +170,13 @@ export function ParametricEqCanvas({
   const selectedBand = selectedIndex >= 0 ? bands[selectedIndex] : bands[0] ?? null;
 
   return (
-    <section className="hw-card bypass-dim" aria-label="Expert Parametric Equalizer">
+    <section
+      className={embedded ? 'eq-editor-body' : 'hw-card bypass-dim'}
+      aria-label="Expert Parametric Equalizer"
+    >
       <div className="section-toolbar">
         <span className="section-title">
-          Expert Parametric EQ ({bands.length}/{EqProfileModel.MAX_EXPERT_BANDS})
+          Parametric Nodes ({bands.length}/{EqProfileModel.MAX_EXPERT_BANDS})
         </span>
         <div className="control-actions">
           <button
@@ -214,17 +188,19 @@ export function ParametricEqCanvas({
             <Plus size={11} aria-hidden="true" />
             <span>Add Band</span>
           </button>
-          <button type="button" className="mini-badge-btn" onClick={onResetAll}>
-            <RotateCcw size={11} aria-hidden="true" />
-            <span>Flatten</span>
-          </button>
+          {!embedded && (
+            <button type="button" className="mini-badge-btn" onClick={onResetAll}>
+              <RotateCcw size={11} aria-hidden="true" />
+              <span>Flatten</span>
+            </button>
+          )}
         </div>
       </div>
 
       <div className="canvas-frame">
         <canvas
           ref={canvasRef}
-          className="eq-canvas"
+          className="eq-canvas eq-canvas--parametric"
           aria-label="Interactive parametric equalizer curve"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -236,13 +212,6 @@ export function ParametricEqCanvas({
           onWheel={handleWheel}
         />
         <span className="canvas-hint">Drag nodes · Scroll for Q · Double-click to add</span>
-        <PeakMeterOverlay
-          peakLeft={meters.peakLeft}
-          peakRight={meters.peakRight}
-          peakHoldLeft={meters.peakHoldLeft}
-          peakHoldRight={meters.peakHoldRight}
-          badgeLabel={meters.badgeLabel}
-        />
       </div>
 
       <div className="band-pills" role="list" aria-label="Active EQ bands">

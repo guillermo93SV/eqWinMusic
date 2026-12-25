@@ -1,7 +1,14 @@
 import { FinalOutputResponseCalculator } from '../dsp/FinalOutputResponseCalculator';
+import { StageImpactCalculator } from '../dsp/StageImpactCalculator';
 import { AudioMath } from '../models/AudioMath';
 import type { EpicenterDto, EqBandDto } from '../models/AudioTypes';
+import type { RackModuleId } from '../models/SignalRackModel';
+import { EpicenterOverlayPainter } from './EpicenterOverlayPainter';
 import { PlotCoordinateMapper, type PlotViewport } from './PlotCoordinateMapper';
+import { ShelfOverlayPainter } from './ShelfOverlayPainter';
+import { StageDeltaOverlayPainter } from './StageDeltaOverlayPainter';
+
+export type MasterPlotViewMode = 'layers' | 'net';
 
 export interface FinalOutputPlotParams {
   readonly bands: readonly EqBandDto[];
@@ -9,6 +16,12 @@ export interface FinalOutputPlotParams {
   readonly epicenter?: EpicenterDto;
   readonly bypass: boolean;
   readonly spectrumBins?: Float32Array | readonly number[];
+  readonly viewMode?: MasterPlotViewMode;
+  readonly highlightedStage?: RackModuleId | null;
+  readonly inputLevelerEnabled?: boolean;
+  readonly inputLevelerGainDb?: number;
+  readonly limiterEnabled?: boolean;
+  readonly limiterGainReductionDb?: number;
 }
 
 const MASTER_GRID_FREQS = [30, 60, 125, 250, 500, 1000, 4000, 16000];
@@ -23,16 +36,24 @@ const OVERDRIVE_WARN_DB = 6;
 export class FinalOutputPlotPainter {
   private readonly mapper: PlotCoordinateMapper;
   private readonly netCalculator: FinalOutputResponseCalculator;
+  private readonly stageImpactCalculator: StageImpactCalculator;
+  private readonly shelfPainter: ShelfOverlayPainter;
+  private readonly epicenterPainter: EpicenterOverlayPainter;
+  private readonly stageDeltaPainter: StageDeltaOverlayPainter;
 
   constructor(
     viewport?: Partial<PlotViewport>,
     netCalculator = new FinalOutputResponseCalculator(),
   ) {
     this.netCalculator = netCalculator;
+    this.stageImpactCalculator = new StageImpactCalculator(netCalculator);
+    this.shelfPainter = new ShelfOverlayPainter();
+    this.epicenterPainter = new EpicenterOverlayPainter();
+    this.stageDeltaPainter = new StageDeltaOverlayPainter();
     this.mapper = new PlotCoordinateMapper({
       width: viewport?.width ?? 480,
-      height: viewport?.height ?? 102,
-      padding: viewport?.padding ?? { top: 10, right: 10, bottom: 18, left: 28 },
+      height: viewport?.height ?? 164,
+      padding: viewport?.padding ?? { top: 12, right: 12, bottom: 20, left: 32 },
       minFreqHz: viewport?.minFreqHz ?? 20,
       maxFreqHz: viewport?.maxFreqHz ?? 20000,
       minDb: viewport?.minDb ?? -24,
@@ -56,23 +77,47 @@ export class FinalOutputPlotPainter {
       this.drawPostDspSpectrum(ctx, vp, params.spectrumBins, params.bypass);
     }
 
-    const sampleCount = Math.min(200, Math.max(96, Math.floor(vp.width * 0.55)));
+    const sampleCount = Math.min(220, Math.max(96, Math.floor(vp.width * 0.55)));
     const freqs = this.netCalculator.generateFrequencies(sampleCount, vp.minFreqHz, vp.maxFreqHz);
-    const netCurve = this.netCalculator.computeNetCurve(
+    const viewMode = params.viewMode ?? 'net';
+
+    if (viewMode === 'layers') {
+      this.shelfPainter.draw(ctx, this.mapper, vp, freqs, params.bands, params.bypass);
+      if (params.epicenter?.enabled) {
+        this.epicenterPainter.draw(ctx, this.mapper, vp, freqs, params.epicenter, params.bypass);
+      }
+    }
+
+    const impact = this.stageImpactCalculator.compute(
       {
         bands: params.bands,
         preampDb: params.preampDb,
         epicenter: params.epicenter,
         bypass: params.bypass,
+        highlightedStage: params.highlightedStage ?? null,
+        inputLevelerEnabled: params.inputLevelerEnabled,
+        inputLevelerGainDb: params.inputLevelerGainDb,
+        limiterEnabled: params.limiterEnabled,
+        limiterGainReductionDb: params.limiterGainReductionDb,
       },
       freqs,
     );
 
-    const overdriveDb = this.netCalculator.computePeakOverdriveDb(netCurve);
-    const peakNetDb = this.netCalculator.computePeakNetDb(netCurve);
+    if (params.highlightedStage && !params.bypass) {
+      this.stageDeltaPainter.draw(
+        ctx,
+        this.mapper,
+        vp,
+        freqs,
+        impact.netCurve,
+        impact.preStageCurve,
+        impact.stageDeltaLabel,
+        impact.stageAccent,
+      );
+    }
 
-    this.drawNetCurve(ctx, vp, freqs, netCurve, overdriveDb, params.bypass);
-    this.drawNetPeakBadge(ctx, vp, peakNetDb, overdriveDb, params.bypass);
+    this.drawNetCurve(ctx, vp, freqs, impact.netCurve, impact.overdriveDb, params.bypass);
+    this.drawNetPeakBadge(ctx, vp, impact.peakNetDb, impact.overdriveDb, params.bypass);
   }
 
   private drawBackground(ctx: CanvasRenderingContext2D, vp: PlotViewport): void {

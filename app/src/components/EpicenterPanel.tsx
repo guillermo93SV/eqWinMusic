@@ -8,6 +8,7 @@ import { EpicenterModel } from '../core/models/EpicenterModel';
 export interface EpicenterPanelProps {
   readonly epicenter: EpicenterDto;
   readonly levelerGrDb?: number;
+  readonly embedded?: boolean;
   readonly onChange: (patch: Partial<EpicenterDto>) => void;
 }
 
@@ -18,16 +19,17 @@ function getWideLabel(wide: number): string {
 }
 
 /**
- * Compact hardware-styled Purist Epicenter Sub-Harmonic Bass Restorer panel.
- * Stays slim when collapsed and expands smoothly to adjust Intensity, Sweep,
- * Wide detector bandwidth, 24 dB/oct PFM Subsonic protection, and Auto-Leveler ceiling.
+ * Hardware-styled Purist Epicenter Sub-Harmonic Bass Restorer panel.
+ * Supports embedded rack-editor mode (always open, spacious layout, zero native tooltips).
  */
 export function EpicenterPanel({
   epicenter,
   levelerGrDb = 0,
+  embedded = false,
   onChange,
 }: EpicenterPanelProps) {
-  const [expanded, setExpanded] = useState<boolean>(epicenter.enabled);
+  const [expanded, setExpanded] = useState<boolean>(embedded || epicenter.enabled);
+  const isOpen = embedded || expanded;
 
   const handleTogglePower = () => {
     const nextEnabled = !epicenter.enabled;
@@ -68,38 +70,47 @@ export function EpicenterPanel({
   const grAbs = epicenter.enabled && levelerEnabled ? Math.abs(levelerGrDb) : 0;
   const grPercent = OutputMeterMath.gainReductionToPercent(grAbs);
   const isLevelingActive = grAbs >= 0.1;
-  const formattedLvl = `LVL -${grAbs < 0.05 ? '0.0' : grAbs.toFixed(1)} dB`;
+  const formattedLvl = `Sub GR -${grAbs < 0.05 ? '0.0' : grAbs.toFixed(1)} dB`;
 
   return (
     <section
-      className={`hw-card epicenter-card bypass-dim ${
+      className={`${embedded ? 'module-editor-panel' : 'hw-card epicenter-card bypass-dim'} ${
         epicenter.enabled ? 'epicenter-card--active' : ''
       }`}
       aria-label="Epicenter Sub-Harmonic Bass Restorer"
     >
       <div className="epicenter-header">
-        <button
-          type="button"
-          className="epicenter-title-btn"
-          aria-expanded={expanded}
-          aria-controls="epicenter-controls-body"
-          onClick={() => setExpanded((prev) => !prev)}
-        >
-          <span
-            className={`epicenter-led ${epicenter.enabled ? 'epicenter-led--on' : ''}`}
-            aria-hidden="true"
-          />
-          <Waves size={14} className="epicenter-icon" aria-hidden="true" />
-          <span className="epicenter-name">EPICENTER</span>
-          <span className="epicenter-sub">Sub-Harmonic Bass</span>
-          {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-        </button>
+        {embedded ? (
+          <div className="epicenter-title-static">
+            <span
+              className={`epicenter-led ${epicenter.enabled ? 'epicenter-led--on' : ''}`}
+              aria-hidden="true"
+            />
+            <Waves size={14} className="epicenter-icon" aria-hidden="true" />
+            <span className="epicenter-name">EPICENTER</span>
+            <span className="epicenter-sub">Sub-Harmonic Bass Restorer</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="epicenter-title-btn"
+            aria-expanded={isOpen}
+            aria-controls="epicenter-controls-body"
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            <span
+              className={`epicenter-led ${epicenter.enabled ? 'epicenter-led--on' : ''}`}
+              aria-hidden="true"
+            />
+            <Waves size={14} className="epicenter-icon" aria-hidden="true" />
+            <span className="epicenter-name">EPICENTER</span>
+            <span className="epicenter-sub">Sub-Harmonic Bass</span>
+            {isOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          </button>
+        )}
 
         <div className="control-actions">
-          <span
-            className={`value-pill mono ${epicenter.enabled ? 'value-pill--epicenter' : ''}`}
-            title="Target sub-bass sweep frequency and blend intensity"
-          >
+          <span className={`value-pill mono ${epicenter.enabled ? 'value-pill--epicenter' : ''}`}>
             {Math.round(epicenter.sweepHz)} Hz · {epicenter.intensity}%
           </span>
 
@@ -116,7 +127,7 @@ export function EpicenterPanel({
         </div>
       </div>
 
-      {expanded && (
+      {isOpen && (
         <div id="epicenter-controls-body" className="epicenter-body">
           <div className="epicenter-grid">
             {/* 1. Intensity (0..100%) with 35-55% sweet-spot indicator */}
@@ -131,11 +142,7 @@ export function EpicenterPanel({
                 <span className="mono">{epicenter.intensity}%</span>
               </div>
               <div className="epicenter-slider-wrap">
-                <div
-                  className="sweet-spot-band"
-                  title="Purist sweet spot (35%–55%)"
-                  aria-hidden="true"
-                />
+                <div className="sweet-spot-band" aria-hidden="true" />
                 <input
                   type="range"
                   min={EpicenterModel.MIN_INTENSITY}
@@ -148,7 +155,6 @@ export function EpicenterPanel({
                   style={{ '--slider-progress': intensityPct } as CSSProperties}
                   onChange={(e) => onChange({ intensity: Number(e.target.value), enabled: true })}
                   onDoubleClick={() => onChange({ intensity: EpicenterModel.DEFAULTS.intensity })}
-                  title="Purist sub-harmonic blend · Double-click to reset to 38%"
                 />
               </div>
             </div>
@@ -174,7 +180,6 @@ export function EpicenterPanel({
                 style={{ '--slider-progress': sweepPct } as CSSProperties}
                 onChange={(e) => onChange({ sweepHz: Number(e.target.value), enabled: true })}
                 onDoubleClick={() => onChange({ sweepHz: EpicenterModel.DEFAULTS.sweepHz })}
-                title="Restored sub-bass center frequency · Double-click to reset to 42 Hz"
               />
             </div>
 
@@ -198,7 +203,6 @@ export function EpicenterPanel({
                 style={{ '--slider-progress': widePct } as CSSProperties}
                 onChange={(e) => onChange({ wide: Number(e.target.value), enabled: true })}
                 onDoubleClick={() => onChange({ wide: EpicenterModel.DEFAULTS.wide })}
-                title="Detector bandwidth (Tight ↔ Full) · Double-click to reset to 1.00"
               />
             </div>
 
@@ -222,13 +226,12 @@ export function EpicenterPanel({
                 onDoubleClick={() =>
                   onChange({ pfmSubsonicHz: EpicenterModel.DEFAULTS.pfmSubsonicHz })
                 }
-                title="Subsonic excursion protection · Double-click to reset to 28 Hz"
               />
             </div>
           </div>
 
-          {/* 5. Full-width Epicenter Output Leveler & Live LVL GR Meter */}
-          <div className="epicenter-leveler" role="region" aria-label="Epicenter Output Leveler">
+          {/* 5. Output Ceiling & Live Sub-Bass GR Meter */}
+          <div className="epicenter-leveler" role="region" aria-label="Epicenter Output Ceiling">
             <div className="epicenter-leveler-head">
               <div className="control-actions">
                 <button
@@ -246,7 +249,7 @@ export function EpicenterPanel({
                   onClick={() => onChange({ levelerEnabled: !levelerEnabled })}
                 >
                   <ShieldCheck size={11} aria-hidden="true" />
-                  <span>Auto-Leveler {levelerEnabled ? 'ON' : 'OFF'}</span>
+                  <span>Sub-Leveler {levelerEnabled ? 'ON' : 'OFF'}</span>
                 </button>
                 <span className="epicenter-leveler-label">Output Ceiling</span>
               </div>
@@ -264,7 +267,7 @@ export function EpicenterPanel({
                 max={EpicenterModel.MAX_CEILING_DB}
                 step={0.5}
                 value={outputCeilingDb}
-                aria-label="Epicenter output leveler ceiling"
+                aria-label="Epicenter output ceiling"
                 aria-valuetext={AudioMath.formatDb(outputCeilingDb)}
                 className={`eq-range ${
                   epicenter.enabled && levelerEnabled ? 'eq-range--boost' : 'eq-range--muted'
@@ -276,7 +279,6 @@ export function EpicenterPanel({
                 onDoubleClick={() =>
                   onChange({ outputCeilingDb: EpicenterModel.DEFAULTS.outputCeilingDb })
                 }
-                title="Sub-bass auto-leveling ceiling · Double-click to reset to -3.0 dB"
               />
               <span className="balance-end mono" aria-hidden="true">
                 0
@@ -294,13 +296,14 @@ export function EpicenterPanel({
               >
                 <div className="gr-meter-fill" style={{ width: `${grPercent}%` }} />
               </div>
-              <span
-                className={`gr-badge mono ${isLevelingActive ? 'gr-badge--active' : ''}`}
-                title="Live sub-bass attenuation protecting hot tracks from clipping"
-              >
+              <span className={`gr-badge mono ${isLevelingActive ? 'gr-badge--active' : ''}`}>
                 {formattedLvl}
               </span>
             </div>
+          </div>
+
+          <div className="editor-micro-hint">
+            Purist sweet spot 35%–55% · Double-click any slider to reset
           </div>
         </div>
       )}

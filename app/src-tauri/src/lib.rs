@@ -140,7 +140,7 @@ pub fn run() {
             TrayManager::install(handle)?;
 
             if let Some(window) = handle.get_webview_window("main") {
-                TrayManager::position_near_taskbar(&window);
+                TrayManager::clamp_and_center(&window);
             }
 
             // Stream engine status updates (routing, idle standby, sleep/wake reconnect) to the UI.
@@ -170,6 +170,15 @@ pub fn run() {
             app.manage(watcher);
 
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Clicking the native Windows close (X) button hides to System Tray so live audio never cuts out.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             audio_commands::get_audio_devices,
@@ -230,7 +239,7 @@ mod config_regression_tests {
     }
 
     #[test]
-    fn tauri_window_config_stays_resizable_and_tall() {
+    fn tauri_window_config_uses_native_dark_decorations_and_studio_bounds() {
         let raw = include_str!("../tauri.conf.json");
         let json: Value = serde_json::from_str(raw).expect("valid tauri.conf.json");
 
@@ -242,10 +251,20 @@ mod config_regression_tests {
             .expect("main window config must exist");
 
         assert_eq!(main_window["resizable"].as_bool(), Some(true));
-        assert!(main_window["width"].as_u64().unwrap_or(0) >= 520);
-        assert!(main_window["height"].as_u64().unwrap_or(0) >= 800);
-        assert!(main_window["minWidth"].as_u64().unwrap_or(0) > 0);
-        assert!(main_window["minHeight"].as_u64().unwrap_or(0) > 0);
+        assert_eq!(
+            main_window["decorations"].as_bool(),
+            Some(true),
+            "Native Windows titlebar controls must stay enabled"
+        );
+        assert_eq!(
+            main_window["theme"].as_str(),
+            Some("Dark"),
+            "Native Windows titlebar must use Dark theme"
+        );
+        assert!(main_window["width"].as_u64().unwrap_or(0) >= 960);
+        assert!(main_window["height"].as_u64().unwrap_or(0) >= 700);
+        assert!(main_window["minWidth"].as_u64().unwrap_or(0) >= 460);
+        assert!(main_window["minHeight"].as_u64().unwrap_or(0) >= 580);
     }
 
     #[test]

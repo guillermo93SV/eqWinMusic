@@ -9,6 +9,7 @@ export interface InputLevelerPanelProps {
   readonly inputLeveler: InputLevelerDto;
   readonly inputRmsDbfs?: number;
   readonly appliedGainDb?: number;
+  readonly embedded?: boolean;
   readonly onChange: (patch: Partial<InputLevelerDto>) => void;
 }
 
@@ -19,7 +20,7 @@ const SPEED_OPTIONS: readonly { value: LevelerSpeed; label: string }[] = [
 ];
 
 /**
- * Studio-grade Input Auto-Leveler Analyzer displaying real-time Input RMS Loudness
+ * Studio Input Auto-Leveler Analyzer displaying real-time Input RMS Loudness
  * with target marker tick, bidirectional gain bar (+ boost / - duck), and
  * Target Loudness, Max Boost, and Response Speed controls.
  */
@@ -27,9 +28,11 @@ export function InputLevelerPanel({
   inputLeveler,
   inputRmsDbfs = -60,
   appliedGainDb = 0,
+  embedded = false,
   onChange,
 }: InputLevelerPanelProps) {
-  const [expanded, setExpanded] = useState<boolean>(inputLeveler.enabled);
+  const [expanded, setExpanded] = useState<boolean>(embedded || inputLeveler.enabled);
+  const isOpen = embedded || expanded;
 
   const handleTogglePower = () => {
     const nextEnabled = !inputLeveler.enabled;
@@ -67,41 +70,49 @@ export function InputLevelerPanel({
 
   return (
     <section
-      className={`hw-card leveler-card bypass-dim ${
+      className={`${embedded ? 'module-editor-panel' : 'hw-card leveler-card bypass-dim'} ${
         inputLeveler.enabled ? 'leveler-card--active' : ''
       }`}
       aria-label="Input Auto-Leveler Analyzer"
     >
       <div className="leveler-header">
-        <button
-          type="button"
-          className="epicenter-title-btn"
-          aria-expanded={expanded}
-          aria-controls="input-leveler-body"
-          onClick={() => setExpanded((prev) => !prev)}
-        >
-          <span
-            className={`leveler-led ${inputLeveler.enabled ? 'leveler-led--on' : ''}`}
-            aria-hidden="true"
-          />
-          <Activity size={14} className="leveler-icon" aria-hidden="true" />
-          <span className="epicenter-name">AUTO-LEVELER</span>
-          {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-        </button>
+        {embedded ? (
+          <div className="epicenter-title-static">
+            <span
+              className={`leveler-led ${inputLeveler.enabled ? 'leveler-led--on' : ''}`}
+              aria-hidden="true"
+            />
+            <Activity size={14} className="leveler-icon" aria-hidden="true" />
+            <span className="epicenter-name">AUTO-LEVELER</span>
+            <span className="epicenter-sub">Input Loudness Stabilizer</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="epicenter-title-btn"
+            aria-expanded={isOpen}
+            aria-controls="input-leveler-body"
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            <span
+              className={`leveler-led ${inputLeveler.enabled ? 'leveler-led--on' : ''}`}
+              aria-hidden="true"
+            />
+            <Activity size={14} className="leveler-icon" aria-hidden="true" />
+            <span className="epicenter-name">AUTO-LEVELER</span>
+            {isOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          </button>
+        )}
 
         <div className="control-actions">
-          <span className="leveler-rms-pill mono" title="Live input RMS loudness">
-            {formattedIn}
-          </span>
-          <span className={gainPillClass} title="Live auto-leveler gain applied">
-            {formattedGain}
-          </span>
+          <span className="leveler-rms-pill mono">{formattedIn}</span>
+          <span className={gainPillClass}>{formattedGain}</span>
           <button
             type="button"
             role="switch"
             aria-checked={inputLeveler.enabled}
             aria-label="Toggle Input Auto-Leveler"
-            className={`mini-badge-btn ${inputLeveler.enabled ? 'mini-badge-btn--active' : ''}`}
+            className={`mini-badge-btn ${inputLeveler.enabled ? 'mini-badge-btn--sky' : ''}`}
             onClick={handleTogglePower}
           >
             {inputLeveler.enabled ? 'ON' : 'OFF'}
@@ -109,15 +120,13 @@ export function InputLevelerPanel({
         </div>
       </div>
 
-      {expanded && (
+      {isOpen && (
         <div id="input-leveler-body" className="leveler-body">
           {/* 1. Live Input RMS Loudness Meter (-48 .. 0 dBFS) + Target Marker Tick */}
           <div className="leveler-meter-group">
             <div className="inspector-field-head">
               <span>Input Loudness (RMS)</span>
-              <span className="mono">
-                Target {inputLeveler.targetDbfs.toFixed(1)} dBFS
-              </span>
+              <span className="mono">Target {inputLeveler.targetDbfs.toFixed(1)} dBFS</span>
             </div>
             <div
               className="leveler-rms-track"
@@ -131,7 +140,7 @@ export function InputLevelerPanel({
               <div
                 className="leveler-target-tick"
                 style={{ left: `${targetMarkerPct}%` }}
-                title={`Target loudness: ${inputLeveler.targetDbfs.toFixed(1)} dBFS`}
+                aria-hidden="true"
               />
             </div>
           </div>
@@ -183,7 +192,7 @@ export function InputLevelerPanel({
           <div className="leveler-controls-grid">
             <div className="epicenter-field">
               <div className="inspector-field-head">
-                <span>Target Loudness</span>
+                <span>Target RMS</span>
                 <span className="mono">{inputLeveler.targetDbfs.toFixed(1)} dBFS</span>
               </div>
               <input
@@ -194,15 +203,12 @@ export function InputLevelerPanel({
                 value={inputLeveler.targetDbfs}
                 aria-label="Target loudness dBFS"
                 aria-valuetext={`${inputLeveler.targetDbfs.toFixed(1)} dBFS`}
-                className={`eq-range ${inputLeveler.enabled ? '' : 'eq-range--muted'}`}
+                className={`eq-range ${inputLeveler.enabled ? 'eq-range--master' : 'eq-range--muted'}`}
                 style={{ '--slider-progress': targetProgress } as CSSProperties}
-                onChange={(e) =>
-                  onChange({ targetDbfs: Number(e.target.value), enabled: true })
-                }
+                onChange={(e) => onChange({ targetDbfs: Number(e.target.value), enabled: true })}
                 onDoubleClick={() =>
                   onChange({ targetDbfs: InputLevelerModel.DEFAULTS.targetDbfs })
                 }
-                title="Target RMS loudness · Double-click to reset to -14.0 dBFS"
               />
             </div>
 
@@ -219,15 +225,12 @@ export function InputLevelerPanel({
                 value={inputLeveler.maxBoostDb}
                 aria-label="Maximum auto-leveler boost"
                 aria-valuetext={`+${inputLeveler.maxBoostDb.toFixed(1)} dB`}
-                className={`eq-range ${inputLeveler.enabled ? '' : 'eq-range--muted'}`}
+                className={`eq-range ${inputLeveler.enabled ? 'eq-range--master' : 'eq-range--muted'}`}
                 style={{ '--slider-progress': maxBoostProgress } as CSSProperties}
-                onChange={(e) =>
-                  onChange({ maxBoostDb: Number(e.target.value), enabled: true })
-                }
+                onChange={(e) => onChange({ maxBoostDb: Number(e.target.value), enabled: true })}
                 onDoubleClick={() =>
                   onChange({ maxBoostDb: InputLevelerModel.DEFAULTS.maxBoostDb })
                 }
-                title="Maximum upward boost for quiet songs · Double-click to reset to +9.0 dB"
               />
             </div>
           </div>
@@ -249,6 +252,10 @@ export function InputLevelerPanel({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="editor-micro-hint">
+            Normalizes quiet tracks before Epicenter &amp; EQ · Double-click slider to reset
           </div>
         </div>
       )}

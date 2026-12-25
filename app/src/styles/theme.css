@@ -1,12 +1,19 @@
 :root {
   color-scheme: dark;
+  interpolate-size: allow-keywords;
 
   /* Hardware obsidian dark palette */
-  --bg-backdrop: #0b0e13;
-  --bg-popover: #131720;
-  --bg-panel: #191e2a;
-  --bg-panel-elevated: #212838;
-  --bg-input: #10141c;
+  --bg-backdrop: #090c11;
+  --bg-popover: #11151e;
+  --bg-panel: #161b26;
+  --bg-panel-elevated: #1e2534;
+  --bg-input: #0d1118;
+
+  /* Rack stage semantic accents */
+  --rack-sky: #38bdf8;
+  --rack-orange: #f97316;
+  --rack-teal: #2dd4bf;
+  --rack-violet: #a78bfa;
 
   /* Borders & subtle hardware highlights */
   --border-subtle: rgba(255, 255, 255, 0.08);

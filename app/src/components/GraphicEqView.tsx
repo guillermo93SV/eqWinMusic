@@ -1,20 +1,16 @@
 import type { CSSProperties } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { AudioMath } from '../core/models/AudioMath';
-import type { EpicenterDto, EqBandDto } from '../core/models/AudioTypes';
+import type { EqBandDto } from '../core/models/AudioTypes';
 import { isAuxPassFilterBand, type AuxPassFilterKind } from '../core/models/EqModeTemplates';
 import type { AuxPassFilterPatch } from '../core/models/EqProfileModel';
-import type { LiveSpectrumController } from '../core/services/LiveSpectrumController';
-import { MiniCurvePreview } from './MiniCurvePreview';
 import { PassFilterStrip } from './PassFilterStrip';
 
 export interface GraphicEqViewProps {
   readonly bands: readonly EqBandDto[];
   readonly hpfBand: EqBandDto;
   readonly lpfBand: EqBandDto;
-  readonly epicenter?: EpicenterDto;
-  readonly bypass: boolean;
-  readonly spectrumController: LiveSpectrumController;
+  readonly embedded?: boolean;
   readonly onChangeBandGain: (bandId: string, gainDb: number) => void;
   readonly onUpdateAuxFilter: (kind: AuxPassFilterKind, patch: AuxPassFilterPatch) => void;
   readonly onResetAll: () => void;
@@ -24,9 +20,7 @@ export function GraphicEqView({
   bands,
   hpfBand,
   lpfBand,
-  epicenter,
-  bypass,
-  spectrumController,
+  embedded = false,
   onChangeBandGain,
   onUpdateAuxFilter,
   onResetAll,
@@ -34,21 +28,19 @@ export function GraphicEqView({
   const graphicBands = bands.filter((band) => !isAuxPassFilterBand(band));
 
   return (
-    <section className="hw-card bypass-dim" aria-label="10-Band ISO Graphic Equalizer">
-      <div className="section-toolbar">
-        <span className="section-title">10-Band ISO Graphic EQ</span>
-        <button type="button" className="mini-badge-btn" onClick={onResetAll}>
-          <RotateCcw size={11} aria-hidden="true" />
-          <span>Flatten</span>
-        </button>
-      </div>
-
-      <MiniCurvePreview
-        bands={bands}
-        bypass={bypass}
-        epicenter={epicenter}
-        spectrumController={spectrumController}
-      />
+    <section
+      className={embedded ? 'eq-editor-body' : 'hw-card bypass-dim'}
+      aria-label="10-Band ISO Graphic Equalizer"
+    >
+      {!embedded && (
+        <div className="section-toolbar">
+          <span className="section-title">10-Band ISO Graphic EQ</span>
+          <button type="button" className="mini-badge-btn" onClick={onResetAll}>
+            <RotateCcw size={11} aria-hidden="true" />
+            <span>Flatten</span>
+          </button>
+        </div>
+      )}
 
       <div className="graphic-faders">
         {graphicBands.map((band) => {
@@ -81,7 +73,6 @@ export function GraphicEqView({
                   style={{ '--slider-progress': progress } as CSSProperties}
                   onChange={(e) => onChangeBandGain(band.id, Number(e.target.value))}
                   onDoubleClick={() => onChangeBandGain(band.id, 0)}
-                  title={`${AudioMath.formatFrequency(band.frequencyHz)} · Double-click to reset`}
                 />
               </div>
 

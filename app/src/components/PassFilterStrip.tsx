@@ -202,7 +202,6 @@ export function PassFilterStrip({
                       })
                     }
                     onDoubleClick={() => onUpdateAuxFilter(spec.kind, { gainDb: 0 })}
-                    title="Double-click to reset to 0.0 dB"
                   />
                 </div>
               )}
@@ -232,7 +231,6 @@ export function PassFilterStrip({
                     onUpdateAuxFilter(spec.kind, { frequencyHz: nextHz, enabled: true });
                   }}
                   onDoubleClick={() => onUpdateAuxFilter(spec.kind, { frequencyHz: defaultHz })}
-                  title={`Double-click to reset to ${AudioMath.formatFrequency(defaultHz)}`}
                 />
               </div>
 
@@ -261,7 +259,6 @@ export function PassFilterStrip({
                     onUpdateAuxFilter(spec.kind, { qFactor: Number(e.target.value), enabled: true })
                   }
                   onDoubleClick={() => onUpdateAuxFilter(spec.kind, { qFactor: Q_DEFAULT })}
-                  title="Double-click to reset to Butterworth Q 0.71"
                 />
               </div>
             </div>

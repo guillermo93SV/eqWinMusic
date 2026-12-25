@@ -92,7 +92,6 @@ export function VolumeBalancePanel({
             style={{ '--slider-progress': balanceProgress } as CSSProperties}
             onChange={(e) => onChangeBalance(Number(e.target.value) / 100)}
             onDoubleClick={() => onChangeBalance(0)}
-            title="Double-click to reset to Center"
           />
           <span className="balance-end" aria-hidden="true">
             R

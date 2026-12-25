@@ -99,12 +99,11 @@ export function PresetsAutoEqView({
                     <button
                       type="button"
                       className={`mini-badge-btn ${isLinkedToDevice ? 'mini-badge-btn--active' : ''}`}
-                      title={
+                      aria-label={
                         isLinkedToDevice
-                          ? `Unlink Super Preset from ${currentDevice.name}`
-                          : `Auto-load when ${currentDevice.name} connects`
+                          ? `Unlink ${preset.name} from ${currentDevice.name}`
+                          : `Link ${preset.name} to ${currentDevice.name}`
                       }
-                      aria-label={`Link ${preset.name} to ${currentDevice.name}`}
                       onClick={() => onToggleSuperPreset(preset)}
                     >
                       <Link2 size={11} />
@@ -115,7 +114,6 @@ export function PresetsAutoEqView({
                     <button
                       type="button"
                       className="mini-badge-btn"
-                      title={`Delete ${preset.name}`}
                       aria-label={`Delete ${preset.name}`}
                       onClick={() => onDeletePreset(preset.id)}
                     >

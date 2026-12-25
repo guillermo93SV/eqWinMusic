@@ -80,9 +80,11 @@ export function BandInspector({
 
           <button
             type="button"
+            role="switch"
+            aria-checked={band.enabled}
+            aria-label={band.enabled ? `Disable band ${bandNumber}` : `Enable band ${bandNumber}`}
             className={`mini-badge-btn ${band.enabled ? 'mini-badge-btn--active' : ''}`}
             onClick={() => onUpdateBand(band.id, { enabled: !band.enabled })}
-            title={band.enabled ? 'Disable band' : 'Enable band'}
           >
             <Power size={11} aria-hidden="true" />
           </button>
@@ -92,7 +94,6 @@ export function BandInspector({
               type="button"
               className="mini-badge-btn"
               onClick={() => onRemoveBand(band.id)}
-              title="Remove band"
               aria-label={`Remove band ${bandNumber}`}
             >
               <Trash2 size={11} aria-hidden="true" />

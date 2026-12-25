@@ -1,10 +1,13 @@
 import { useMemo, useState, type MouseEvent } from 'react';
 import {
+  AppWindow,
   AudioWaveform,
   Bluetooth,
+  BookmarkCheck,
   ChevronDown,
   ChevronUp,
   Headphones,
+  Layers,
   Minimize2,
   Monitor,
   Power,
@@ -22,6 +25,8 @@ import type {
 import { EngineRoutingHelper } from '../core/services/EngineRoutingHelper';
 import { ApoStatusBanner } from './ApoStatusBanner';
 
+export type WorkspaceView = 'rack' | 'mixer' | 'presets';
+
 export interface HeaderBarProps {
   readonly devices: readonly AudioDeviceDto[];
   readonly captureDevices: readonly CaptureDeviceDto[];
@@ -31,6 +36,8 @@ export interface HeaderBarProps {
   readonly engineStatus: EngineStatusDto | null;
   readonly autostartEnabled: boolean;
   readonly isTauri: boolean;
+  readonly workspaceView: WorkspaceView;
+  readonly onSelectWorkspaceView: (view: WorkspaceView) => void;
   readonly onSelectDevice: (deviceId: string) => void;
   readonly onToggleEnabled: () => void;
   readonly onToggleAutostart: (enabled: boolean) => Promise<void>;
@@ -42,6 +49,12 @@ export interface HeaderBarProps {
   readonly onHideToTray: () => void;
   readonly onStartDrag: () => void;
 }
+
+const WORKSPACE_TABS: readonly { id: WorkspaceView; label: string }[] = [
+  { id: 'rack', label: 'Signal Rack' },
+  { id: 'mixer', label: 'App Mixer' },
+  { id: 'presets', label: 'Presets & AutoEQ' },
+];
 
 function renderDeviceIcon(type: AudioDeviceType) {
   switch (type) {
@@ -60,6 +73,17 @@ function renderDeviceIcon(type: AudioDeviceType) {
   }
 }
 
+function renderWorkspaceIcon(id: WorkspaceView) {
+  switch (id) {
+    case 'rack':
+      return <Layers size={13} aria-hidden="true" />;
+    case 'mixer':
+      return <AppWindow size={13} aria-hidden="true" />;
+    case 'presets':
+      return <BookmarkCheck size={13} aria-hidden="true" />;
+  }
+}
+
 export function HeaderBar({
   devices,
   captureDevices,
@@ -69,6 +93,8 @@ export function HeaderBar({
   engineStatus,
   autostartEnabled,
   isTauri,
+  workspaceView,
+  onSelectWorkspaceView,
   onSelectDevice,
   onToggleEnabled,
   onToggleAutostart,
@@ -92,7 +118,7 @@ export function HeaderBar({
   const handleDragMouseDown = (event: MouseEvent<HTMLElement>) => {
     if (!isTauri || event.button !== 0) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest('button, select, input, a, label')) return;
+    if (target?.closest('button, select, input, a, label, nav')) return;
     event.preventDefault();
     onStartDrag();
   };
@@ -105,41 +131,58 @@ export function HeaderBar({
         ? 'apo-pill apo-pill--sleep'
         : 'apo-pill apo-pill--standby';
 
-  const isPassthroughActive = Boolean(
-    engineStatus?.active && engineStatus.mode === 'passthrough',
-  );
-  const routeLabel =
-    isPassthroughActive && engineStatus
-      ? EngineRoutingHelper.formatRouteLabel(engineStatus)
-      : null;
-
   return (
-    <header className="header-stack">
-      <div
-        className="header-bar header-bar--draggable"
-        data-tauri-drag-region
-        onMouseDown={handleDragMouseDown}
-      >
-        <div className="brand-lockup" data-tauri-drag-region>
-          <div className="brand-badge" aria-hidden="true" data-tauri-drag-region>
-            <AudioWaveform size={17} strokeWidth={2.2} />
-          </div>
-          <div data-tauri-drag-region>
-            <div className="brand-title" data-tauri-drag-region>
-              eqWinMusic
+    <header className="studio-header-stack">
+      <div className="studio-header-bar" onMouseDown={handleDragMouseDown}>
+        {/* Left: Brand Lockup + Live Routing Status Pill */}
+        <div className="studio-header-left">
+          <div className="brand-lockup">
+            <div className="brand-badge" aria-hidden="true">
+              <AudioWaveform size={16} strokeWidth={2.2} />
             </div>
-            <div className="brand-sub" data-tauri-drag-region>
-              System DSP
-            </div>
+            <span className="brand-title">eqWinMusic</span>
           </div>
+
+          <button
+            type="button"
+            className={pillClass}
+            aria-expanded={routingOpen}
+            aria-controls="apo-status-disclosure"
+            aria-label={`DSP routing status: ${pillState.label}. Open routing settings`}
+            onClick={() => setRoutingOpen((prev) => !prev)}
+          >
+            <span className="apo-pill-dot" aria-hidden="true" />
+            <span>{pillState.label}</span>
+            {routingOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+          </button>
         </div>
 
-        <div className="header-controls">
-          <label className="device-select-wrap" title="Physical Output Speaker / Headphones">
+        {/* Center: Top-level Workspace Navigation Pills */}
+        <nav className="workspace-nav" role="tablist" aria-label="Workspace views">
+          {WORKSPACE_TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={workspaceView === tab.id}
+              className={`workspace-pill ${
+                workspaceView === tab.id ? 'workspace-pill--active' : ''
+              }`}
+              onClick={() => onSelectWorkspaceView(tab.id)}
+            >
+              {renderWorkspaceIcon(tab.id)}
+              <span>{tab.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        {/* Right: Output Device Dropdown + Global Power + Hide to Tray */}
+        <div className="studio-header-right">
+          <label className="device-select-wrap">
             {renderDeviceIcon(activeDevice?.deviceType ?? 'unknown')}
             <select
               className="device-select"
-              aria-label="Output audio device"
+              aria-label="Physical output audio device"
               value={resolvedDeviceId}
               onChange={(e) => onSelectDevice(e.target.value)}
             >
@@ -168,41 +211,13 @@ export function HeaderBar({
             <button
               type="button"
               className="icon-btn tray-btn"
-              aria-label="Minimize to system tray"
-              title="Hide to system tray"
+              aria-label="Hide window to system tray"
               onClick={onHideToTray}
             >
               <Minimize2 size={13} aria-hidden="true" />
             </button>
           )}
         </div>
-      </div>
-
-      <div
-        className="header-status-strip header-bar--draggable"
-        data-tauri-drag-region
-        onMouseDown={handleDragMouseDown}
-      >
-        <button
-          type="button"
-          className={pillClass}
-          aria-expanded={routingOpen}
-          aria-controls="apo-status-disclosure"
-          title={
-            pillState.variant === 'sleep'
-              ? 'Bluetooth idle sleep active to save battery — wakes instantly on audio'
-              : 'Configure live DSP routing & startup settings'
-          }
-          onClick={() => setRoutingOpen((prev) => !prev)}
-        >
-          <span className="apo-pill-dot" aria-hidden="true" />
-          <span>{pillState.label}</span>
-          {routingOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
-        </button>
-
-        <span className="drag-hint mono" data-tauri-drag-region title={routeLabel ?? undefined}>
-          {routeLabel ?? (isTauri ? 'Click pill to route DSP' : 'Browser preview')}
-        </span>
       </div>
 
       {routingOpen && (
