@@ -95,3 +95,23 @@ Antes de dar por terminada cualquier funcionalidad:
 2. **Inyección de dependencias verificada:** las clases de negocio/DSP deben poder instanciarse en tests unitarios sin depender de Windows Audio ni de Tauri.
 3. **Contratos explícitos:** toda clase reutilizable tiene interfaz/contrato tipado y tests unitarios de sus casos límite.
 4. **Cero duplicación:** si un cálculo (ej. dB ↔ lineal, mapeo logarítmico de frecuencia, validación de banda) se usa en dos lugares, se extrae a una clase/utilidad compartida.
+
+---
+
+## 6. Invariantes Críticos de Audio en Tiempo Real (Errores Irrepetibles)
+
+Todo cambio en el motor WASAPI o en el pipeline DSP **debe respetar estos invariantes**, protegidos por tests automáticos de regresión en CI:
+
+1. **Buffer WASAPI Bluetooth A2DP intacto (≥ 60 ms en modo estándar):**
+   - El modo estándar de `WasapiPassthroughEngine` **nunca** puede bajar de `25 ms` captura (`250_000` HNS), `60 ms` render (`600_000` HNS), `20 ms` prefill y `3 ms` poll. Reducir el buffer estándar (p. ej. a `20 ms`) provoca *underruns* continuos, chasquidos y sonido distorsionado tipo "aparato viejo" en dispositivos Bluetooth A2DP (como Sony HT-S40R) **incluso con Master Bypass activado**.
+   - El modo *Low-Latency* en WASAPI compartido debe mantenerse `≥ 10 ms` captura / `≥ 12 ms` render (por encima del periodo de `10 ms` del mezclador compartido de Windows).
+   - **Test guardián:** `audio::passthrough_engine::tests::standard_mode_preserves_60ms_bluetooth_a2dp_render_buffer_without_underruns`.
+
+2. **Continuidad $C^1$ obligatoria en saturadores y limitadores DSP (Cero "pops"):**
+   - Ningún limitador o saturador no lineal en tiempo real puede usar ramas discontinuas como `if |x| > c { c * tanh(x/c) }` (provoca un salto vertical instantáneo del 24% en 1 sola muestra = *pop* audible en transientes).
+   - Toda curva no lineal debe ser continua en valor y derivada ($C^1$, p. ej. `soft_limit_c1` con rodilla suave) y toda ganancia dinámica debe llevar suavizado temporal.
+   - **Test guardián:** `dsp::epicenter::tests::epicenter_sub_bass_leveler_is_completely_pop_and_click_free_across_transients`.
+
+3. **Configuración de Release, Single-Instance e Instalador:**
+   - Mantener siempre `default = ["custom-protocol"]` en `Cargo.toml`, `tauri-plugin-single-instance` registrado primero en `lib.rs`, `npm run build` antes de `cargo test` en workflows de CI/Release, y detección de VB-Cable en 64 bits (`SetRegView 64`, `VBAudioVACMME`, `vbaudio_cable64_win7.sys`) en `nsis/hooks.nsh`.
+   - **Test guardián:** `config_regression_tests` en `app/src-tauri/src/lib.rs`.
