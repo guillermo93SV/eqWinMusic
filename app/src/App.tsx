@@ -301,6 +301,18 @@ export function App() {
     }
   };
 
+  const handleSelectCaptureDevice = async (captureDeviceId: string) => {
+    if (!captureDeviceId) return;
+    const nextStatus = await gateway.startPassthroughEngine(
+      captureDeviceId,
+      resolvedDeviceId || null,
+    );
+    setEngineStatus(nextStatus);
+    if (nextStatus.renderDeviceId) {
+      setSelectedDeviceId(nextStatus.renderDeviceId);
+    }
+  };
+
   const handleStopPassthrough = async () => {
     const nextStatus = await gateway.stopPassthroughEngine();
     setEngineStatus(nextStatus);
@@ -430,6 +442,11 @@ export function App() {
   const outputDeviceName =
     currentDevice?.name ?? engineStatus?.renderDeviceName ?? 'System Output';
 
+  const resolvedCaptureId =
+    engineStatus?.captureDeviceId ??
+    EngineRoutingHelper.pickDefaultCaptureDevice(captureDevices)?.id ??
+    '';
+
   const rackSnapshot = useMemo(
     () =>
       SignalRackModel.buildSnapshot({
@@ -550,10 +567,13 @@ export function App() {
               <div className="studio-narrow-viz">{masterVisualizer}</div>
               <VerticalSignalRack
                 snapshot={rackSnapshot}
+                captureDevices={captureDevices}
+                selectedCaptureId={resolvedCaptureId}
                 selectedModuleId={selectedModuleId}
                 expandedModuleId={expandedNarrowModuleId}
                 accordionMode
                 hoveredModuleId={hoveredModuleId}
+                onSelectCaptureDevice={(id) => void handleSelectCaptureDevice(id)}
                 onSelectModule={handleToggleNarrowModule}
                 onCollapseAll={() => setExpandedNarrowModuleId(null)}
                 onHoverModule={setHoveredModuleId}
@@ -565,8 +585,11 @@ export function App() {
             <div className="studio-console-grid">
               <VerticalSignalRack
                 snapshot={rackSnapshot}
+                captureDevices={captureDevices}
+                selectedCaptureId={resolvedCaptureId}
                 selectedModuleId={selectedModuleId}
                 hoveredModuleId={hoveredModuleId}
+                onSelectCaptureDevice={(id) => void handleSelectCaptureDevice(id)}
                 onSelectModule={setSelectedModuleId}
                 onHoverModule={setHoveredModuleId}
                 onToggleModule={handleToggleRackModule}

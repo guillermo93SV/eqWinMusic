@@ -163,6 +163,8 @@ impl WasapiPassthroughEngine {
 
         let capture_dev = self.resolve_capture_device(capture_device_id.as_deref())?;
         let render_dev = self.resolve_render_device(render_device_id.as_deref())?;
+        let capture_is_virtual = capture_dev.is_virtual_cable;
+        let render_id_for_policy = render_dev.id.clone();
 
         // Critical acoustic feedback safety guard: never render back into VB-Audio / CABLE Input!
         if is_virtual_cable_render_name(&render_dev.name) {
@@ -277,8 +279,17 @@ impl WasapiPassthroughEngine {
                     });
                 }
 
-                // Route Windows default playback (eConsole + eMultimedia) into the virtual cable.
-                self.switch_windows_default_to_virtual_cable();
+                // Route Windows default playback into the virtual cable ONLY when capturing from
+                // the virtual cable; when capturing from an external hardware interface/mixer,
+                // keep Windows default playback on the physical speakers.
+                if capture_is_virtual {
+                    self.switch_windows_default_to_virtual_cable();
+                } else {
+                    self.suppress_policy_notifications(POLICY_SUPPRESSION_WINDOW_MS);
+                    let _ = self
+                        .endpoint_policy
+                        .set_default_playback_device(&render_id_for_policy);
+                }
                 self.emit_status(active_status.clone());
                 Ok(active_status)
             }

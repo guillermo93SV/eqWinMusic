@@ -8,6 +8,7 @@ import {
   SlidersHorizontal,
   Waves,
 } from 'lucide-react';
+import type { CaptureDeviceDto } from '../core/models/AudioTypes';
 import type {
   RackModuleId,
   SignalRackSnapshot,
@@ -16,10 +17,13 @@ import { RackBypassRailCable, RackCableConnector } from './RackCableConnector';
 
 export interface VerticalSignalRackProps {
   readonly snapshot: SignalRackSnapshot;
+  readonly captureDevices: readonly CaptureDeviceDto[];
+  readonly selectedCaptureId: string;
   readonly selectedModuleId: RackModuleId;
   readonly expandedModuleId?: RackModuleId | null;
   readonly accordionMode?: boolean;
   readonly hoveredModuleId: RackModuleId | null;
+  readonly onSelectCaptureDevice: (captureDeviceId: string) => void;
   readonly onSelectModule: (moduleId: RackModuleId) => void;
   readonly onCollapseAll?: () => void;
   readonly onHoverModule: (moduleId: RackModuleId | null) => void;
@@ -45,10 +49,13 @@ function renderModuleIcon(moduleId: RackModuleId) {
  */
 export function VerticalSignalRack({
   snapshot,
+  captureDevices,
+  selectedCaptureId,
   selectedModuleId,
   expandedModuleId = null,
   accordionMode = false,
   hoveredModuleId,
+  onSelectCaptureDevice,
   onSelectModule,
   onCollapseAll,
   onHoverModule,
@@ -82,7 +89,7 @@ export function VerticalSignalRack({
       </div>
 
       <div className="signal-rack-rails scroll-area">
-        {/* Compact single-line IN Jack Strip */}
+        {/* Compact interactive single-line IN Source Selector */}
         <div
           className={`rack-terminal rack-terminal--compact ${
             inputTerminal.hasActivity ? 'rack-terminal--live' : ''
@@ -99,10 +106,27 @@ export function VerticalSignalRack({
               <ArrowDownToLine size={12} />
             </span>
             <span className="rack-terminal-tag mono">{inputTerminal.label}</span>
-            <span className="rack-terminal-sub">{inputTerminal.subtitle}</span>
+            {captureDevices.length > 0 ? (
+              <select
+                className="rack-input-select"
+                aria-label="Audio input capture source"
+                value={selectedCaptureId}
+                onChange={(e) => onSelectCaptureDevice(e.target.value)}
+              >
+                {captureDevices.map((dev) => (
+                  <option key={dev.id} value={dev.id}>
+                    {dev.isVirtualCable ? `★ ${dev.name} (System)` : dev.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="rack-terminal-sub">{inputTerminal.subtitle}</span>
+            )}
           </div>
 
-          <span className="rack-readout-pill mono">{inputTerminal.readout}</span>
+          <span className="rack-readout-pill rack-terminal-readout mono">
+            {inputTerminal.readout}
+          </span>
         </div>
 
         {/* Cable: IN -> Auto-Leveler */}
