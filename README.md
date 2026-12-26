@@ -20,6 +20,18 @@ Inspired by [eqMac](https://eqmac.app/) & boutique studio hardware racks · Buil
 &nbsp;
 [![All Releases](https://img.shields.io/badge/All_Releases-GitHub-1F1F22?style=for-the-badge&logo=github)](https://github.com/guillermo93SV/eqWinMusic/releases)
 
+<br />
+
+<img src="docs/assets/screenshot-epicenter-rack.png" alt="eqWinMusic Studio Audio Rack — Purist Epicenter Sub-Harmonic Bass & Unified Master Output" width="900" />
+
+*4-Stage Vertical Signal Rack · Purist Epicenter Sub-Harmonic Bass · Unified 4096-pt FFT Master Output & Master Limiter*
+
+<details>
+<summary><strong>Ver más capturas (EQ + Low/High Shelves)</strong></summary>
+<br />
+<img src="docs/assets/screenshot-eq-shelves.png" alt="eqWinMusic Studio Audio Rack — EQ and Low/High Shelves" width="900" />
+</details>
+
 </div>
 
 ---
@@ -39,6 +51,8 @@ Inspired by [eqMac](https://eqmac.app/) & boutique studio hardware racks · Buil
    - 👉 **[eqWinMusic_0.2.0_x64_es-ES.msi](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi)** *(Paquete MSI alternativo)*
 
 Al abrir `eqWinMusic`, el ruteo `CABLE Output → Tus Bocinas/Audífonos` se activa automáticamente (restaurando tus bocinas físicas al salir) y el control de volumen del teclado/barra de tareas se sincroniza en tiempo real.
+
+> **Nota sobre Windows SmartScreen:** `eqWinMusic` es software **100% open-source y gratuito** sin certificado comercial EV de Microsoft. Si Windows SmartScreen muestra *"Windows protegió su PC"*, haz clic en **Más información → Ejecutar de todas formas**. También puedes auditar el código completo, verificar las compilaciones públicas en [GitHub Actions](https://github.com/guillermo93SV/eqWinMusic/actions) o compilarlo localmente desde el código fuente.
 
 ---
 
