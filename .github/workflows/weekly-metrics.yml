@@ -1,34 +1,35 @@
-name: Weekly Release & Community Metrics
+name: Release Metrics & Exact MSI Downloads Badge
 
 on:
   schedule:
-    # Runs every Sunday at 18:00 UTC (12:00 CST)
-    - cron: "0 18 * * 0"
+    # Refresh exact MSI-only Downloads badge every 6 hours; archive weekly Issue table on Sundays
+    - cron: "0 */6 * * *"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   issues: write
 
 jobs:
   record-metrics:
-    name: Snapshot Downloads, Stars & Traffic
+    name: Update Exact MSI Downloads Badge & Metrics
     runs-on: ubuntu-latest
     steps:
-      - name: Collect & Record Weekly Metrics
+      - name: Collect Exact MSI Downloads & Update Badges Branch
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
           REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
+          $nowUtc = (Get-Date).ToUniversalTime()
+          $date = $nowUtc.ToString("yyyy-MM-dd")
 
           # 1. Repo community stats (public — works with default GITHUB_TOKEN)
           $repoInfo = gh api "repos/$env:REPO" | ConvertFrom-Json
           $stars = [int]$repoInfo.stargazers_count
           $forks = [int]$repoInfo.forks_count
-          $watchers = [int]$repoInfo.subscribers_count
 
           # 2. Exact installer downloads across all releases (excludes latest.json, .sig, SHA256SUMS.txt)
           $releases = gh api "repos/$env:REPO/releases" | ConvertFrom-Json
@@ -52,14 +53,74 @@ jobs:
             $breakdownLines += "- ``$($rel.tag_name)``: **$relInst** installer downloads"
           }
 
-          # 3. Optional 14-day Traffic stats (requires Fine-Grained PAT with Administration: Read-only in TRAFFIC_TOKEN secret)
+          # 3. Generate crisp studio-matched SVG badge showing ONLY real MSI installer downloads
+          $countStr = "$latestMsiDownloads"
+          $leftW = 68
+          $rightW = [Math]::Max(34, ($countStr.Length * 9) + 16)
+          $totalW = $leftW + $rightW
+          $lx = $leftW / 2.0
+          $rx = $leftW + ($rightW / 2.0)
+
+          $svg = @"
+          <svg xmlns="http://www.w3.org/2000/svg" width="$totalW" height="20" role="img" aria-label="Downloads: $countStr">
+            <title>Downloads: $countStr</title>
+            <clipPath id="r"><rect width="$totalW" height="20" rx="3" fill="#fff"/></clipPath>
+            <g clip-path="url(#r)">
+              <rect width="$leftW" height="20" fill="#26262A"/>
+              <rect x="$leftW" width="$rightW" height="20" fill="#3E8E63"/>
+            </g>
+            <rect x="0.5" y="0.5" width="$($totalW - 1)" height="19" rx="2.5" fill="none" stroke="#3D3D44" stroke-opacity="0.6"/>
+            <g fill="#F1EFEA" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="10.5">
+              <text x="$lx" y="13.8" fill="#E6E3DC">Downloads</text>
+              <text x="$rx" y="13.8" fill="#FFFFFF" font-weight="700">$countStr</text>
+            </g>
+          </svg>
+          "@
+
+          # Push downloads.svg to dedicated orphan 'badges' branch (never pollutes main commit history)
+          $badgeDir = Join-Path $env:RUNNER_TEMP "badges-branch"
+          if (Test-Path $badgeDir) { Remove-Item $badgeDir -Recurse -Force }
+          New-Item -ItemType Directory -Path $badgeDir | Out-Null
+          Push-Location $badgeDir
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          $remote = "https://x-access-token:$($env:GH_TOKEN)@github.com/$($env:REPO).git"
+          git remote add origin $remote
+
+          $hasBadges = $false
+          git ls-remote --exit-code --heads origin badges 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            git fetch -q --depth=1 origin badges
+            git checkout -q -B badges FETCH_HEAD
+            $hasBadges = $true
+          } else {
+            git checkout -q --orphan badges
+          }
+
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          $svgPath = Join-Path $badgeDir "downloads.svg"
+          [System.IO.File]::WriteAllText($svgPath, $svg + "`n", $utf8NoBom)
+
+          $changed = (git status --porcelain)
+          if (-not $hasBadges -or -not [string]::IsNullOrWhiteSpace($changed)) {
+            git add downloads.svg
+            git commit -q -m "chore(badge): update exact MSI downloads ($countStr)"
+            git push -q origin badges
+            Write-Host "Updated badges/downloads.svg -> Downloads: $countStr"
+          } else {
+            Write-Host "badges/downloads.svg unchanged ($countStr)"
+          }
+          Pop-Location
+
+          # 4. Write GitHub Actions Job Summary
           $viewsCell = "_(add TRAFFIC_TOKEN)_"
           $referrersSummary = ""
           if (-not [string]::IsNullOrWhiteSpace($env:TRAFFIC_TOKEN)) {
             try {
               $headers = @{
-                Authorization        = "Bearer $env:TRAFFIC_TOKEN"
-                Accept               = "application/vnd.github+json"
+                Authorization          = "Bearer $env:TRAFFIC_TOKEN"
+                Accept                 = "application/vnd.github+json"
                 "X-GitHub-Api-Version" = "2022-11-28"
               }
               $views = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/traffic/views" -Headers $headers
@@ -76,10 +137,8 @@ jobs:
           }
 
           $row = "| $date | **$latestMsiDownloads** ($latestTag) | **$totalInstallerDownloads** | $stars | $forks | $viewsCell |"
-
-          # Write GitHub Actions Job Summary
           $summary = @(
-            "## eqWinMusic Weekly Metrics — $date"
+            "## eqWinMusic Metrics — $date"
             ""
             "| Date (UTC) | Latest MSI Downloads | Total Installer Downloads | Stars | Forks | 14d Views |"
             "| :--- | :---: | :---: | :---: | :---: | :---: |"
@@ -91,27 +150,27 @@ jobs:
           ) -join "`n"
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
 
-          # Persist rolling history in a dedicated tracking Issue (searches --state all so closing it keeps 0 open issues without duplicates)
-          $issueTitle = "Weekly Release & Community Metrics"
-          $existing = gh issue list --repo $env:REPO --state all --search "in:title `"$issueTitle`"" --json number,title,body | ConvertFrom-Json | Where-Object { $_.title -eq $issueTitle } | Select-Object -First 1
+          # 5. Update rolling Issue #1 history on Sundays (or manual workflow_dispatch)
+          if ($env:EVENT_NAME -eq "workflow_dispatch" -or $nowUtc.DayOfWeek -eq [System.DayOfWeek]::Sunday) {
+            $issueTitle = "Weekly Release & Community Metrics"
+            $existing = gh issue list --repo $env:REPO --state all --search "in:title `"$issueTitle`"" --json number,title,body | ConvertFrom-Json | Where-Object { $_.title -eq $issueTitle } | Select-Object -First 1
 
-          if (-not $existing) {
-            $body = @(
-              "Automated weekly snapshot of **eqWinMusic** real installer downloads (excluding ``latest.json``, ``.sig``, and checksums) and community growth."
-              ""
-              "> **Optional:** Add a Fine-Grained PAT (``Administration: Read-only``) as repository secret ``TRAFFIC_TOKEN`` to archive 14-day GitHub Traffic views & referrers permanently."
-              ""
-              "| Date (UTC) | Latest MSI Downloads | Total Installer Downloads | Stars | Forks | 14d Views |"
-              "| :--- | :---: | :---: | :---: | :---: | :---: |"
-              $row
-            ) -join "`n"
-            $tmp = Join-Path $env:RUNNER_TEMP "metrics-issue.md"
-            [System.IO.File]::WriteAllText($tmp, $body, [System.Text.UTF8Encoding]::new($false))
-            gh issue create --repo $env:REPO --title $issueTitle --body-file $tmp
-          } else {
-            $lines = ($existing.body -split "`r?`n") | Where-Object { $_ -notmatch "^\| $date \|" }
-            $updatedBody = (($lines -join "`n").TrimEnd() + "`n" + $row)
-            $tmp = Join-Path $env:RUNNER_TEMP "metrics-issue.md"
-            [System.IO.File]::WriteAllText($tmp, $updatedBody, [System.Text.UTF8Encoding]::new($false))
-            gh issue edit $existing.number --repo $env:REPO --body-file $tmp
+            if (-not $existing) {
+              $body = @(
+                "Automated weekly snapshot of **eqWinMusic** real installer downloads (excluding ``latest.json``, ``.sig``, and checksums) and community growth."
+                ""
+                "| Date (UTC) | Latest MSI Downloads | Total Installer Downloads | Stars | Forks | 14d Views |"
+                "| :--- | :---: | :---: | :---: | :---: | :---: |"
+                $row
+              ) -join "`n"
+              $tmp = Join-Path $env:RUNNER_TEMP "metrics-issue.md"
+              [System.IO.File]::WriteAllText($tmp, $body, $utf8NoBom)
+              gh issue create --repo $env:REPO --title $issueTitle --body-file $tmp
+            } else {
+              $lines = ($existing.body -split "`r?`n") | Where-Object { $_ -notmatch "^\| $date \|" }
+              $updatedBody = (($lines -join "`n").TrimEnd() + "`n" + $row)
+              $tmp = Join-Path $env:RUNNER_TEMP "metrics-issue.md"
+              [System.IO.File]::WriteAllText($tmp, $updatedBody, $utf8NoBom)
+              gh issue edit $existing.number --repo $env:REPO --body-file $tmp
+            }
           }

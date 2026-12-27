@@ -10,7 +10,7 @@ Procesamiento **32-bit Float** en tiempo real para todo tu sistema · **Rust + T
 
 <p>
   <a href="https://github.com/guillermo93SV/eqWinMusic/releases/latest"><img src="docs/assets/badges/release.svg" alt="Release v0.2.0" /></a>
-  <a href="https://github.com/guillermo93SV/eqWinMusic/releases"><img src="https://badgen.net/github/assets-dl/guillermo93SV/eqWinMusic?label=Downloads&color=3E8E63" alt="Downloads" /></a>
+  <a href="https://github.com/guillermo93SV/eqWinMusic/releases"><img src="https://raw.githubusercontent.com/guillermo93SV/eqWinMusic/badges/downloads.svg" alt="Downloads" /></a>
   <a href="https://github.com/guillermo93SV/eqWinMusic/actions/workflows/ci.yml"><img src="https://github.com/guillermo93SV/eqWinMusic/actions/workflows/ci.yml/badge.svg" alt="CI Windows" /></a>
   <a href="https://www.virustotal.com/gui/file/c4ab32cde4ef3a292ff1edcf33028ed2e7722c584d2c8e018f1642ec21c3e78b"><img src="docs/assets/badges/virustotal.svg" alt="VirusTotal 0/63 Clean" /></a>
   <a href="https://github.com/guillermo93SV/eqWinMusic/attestations/87330446"><img src="docs/assets/badges/sigstore.svg" alt="Sigstore Attested" /></a>
