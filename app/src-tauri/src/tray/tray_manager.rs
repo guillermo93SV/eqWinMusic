@@ -25,8 +25,13 @@ impl TrayManager {
         let quit_item = MenuItem::with_id(app, MENU_QUIT_ID, "Quit eqWinMusic", true, None::<&str>)?;
         let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
 
+        let tray_icon = app
+            .default_window_icon()
+            .map(|img| Image::new_owned(img.rgba().to_vec(), img.width(), img.height()))
+            .unwrap_or_else(build_equalizer_tray_icon);
+
         TrayIconBuilder::with_id(TRAY_ID)
-            .icon(build_equalizer_tray_icon())
+            .icon(tray_icon)
             .tooltip("eqWinMusic — System Equalizer & Studio Rack")
             .menu(&menu)
             .show_menu_on_left_click(false)
@@ -120,9 +125,9 @@ fn build_equalizer_tray_icon() -> Image<'static> {
     const SIZE: usize = 32;
     let mut rgba = vec![0u8; SIZE * SIZE * 4];
 
-    // Three equalizer bars: (x_start..x_end, y_top..y_bottom)
+    // Three equalizer bars in Warm Studio Brass (#D9A441) as fallback if default window icon is unavailable
     let bars = [(5..10, 12..27), (13..18, 6..27), (21..26, 15..27)];
-    let accent = [0x38u8, 0xBDu8, 0xF8u8, 0xFFu8];
+    let accent = [0xD9u8, 0xA4u8, 0x41u8, 0xFFu8];
 
     for (x_range, y_range) in bars {
         for y in y_range {
