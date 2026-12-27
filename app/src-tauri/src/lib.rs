@@ -151,6 +151,13 @@ pub fn run() {
             GlobalHotkeyService::register_defaults(handle, Arc::clone(&controller_for_setup));
 
             if let Some(window) = handle.get_webview_window("main") {
+                if let Some(icon) = app.default_window_icon() {
+                    let _ = window.set_icon(tauri::image::Image::new_owned(
+                        icon.rgba().to_vec(),
+                        icon.width(),
+                        icon.height(),
+                    ));
+                }
                 TrayManager::clamp_and_center(&window);
             }
 
