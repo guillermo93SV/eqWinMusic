@@ -91,9 +91,9 @@ jobs:
           ) -join "`n"
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
 
-          # Persist rolling history in a dedicated tracking Issue (zero git-log clutter)
+          # Persist rolling history in a dedicated tracking Issue (searches --state all so closing it keeps 0 open issues without duplicates)
           $issueTitle = "Weekly Release & Community Metrics"
-          $existing = gh issue list --repo $env:REPO --state open --search "in:title `"$issueTitle`"" --json number,title,body | ConvertFrom-Json | Where-Object { $_.title -eq $issueTitle } | Select-Object -First 1
+          $existing = gh issue list --repo $env:REPO --state all --search "in:title `"$issueTitle`"" --json number,title,body | ConvertFrom-Json | Where-Object { $_.title -eq $issueTitle } | Select-Object -First 1
 
           if (-not $existing) {
             $body = @(
