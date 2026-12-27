@@ -7,7 +7,7 @@
 Boutique desktop studio hardware rack for Windows · Built with **Rust + Tauri 2 + React/TypeScript + C++20**
 
 [![Latest Release](https://img.shields.io/github/v/release/guillermo93SV/eqWinMusic?style=for-the-badge&color=D9A441&label=Release)](https://github.com/guillermo93SV/eqWinMusic/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/guillermo93SV/eqWinMusic/v0.2.0/eqWinMusic_0.2.0_x64_es-ES.msi?style=for-the-badge&color=4EA876&label=Downloads&displayAssetName=false)](https://github.com/guillermo93SV/eqWinMusic/releases)
+[![Downloads](https://img.shields.io/github/downloads/guillermo93SV/eqWinMusic/v0.2.0/eqWinMusic_0.2.0_x64_es-ES.msi?displayAssetName=false&label=Downloads&color=4EA876&style=for-the-badge)](https://github.com/guillermo93SV/eqWinMusic/releases)
 [![Windows CI](https://img.shields.io/github/actions/workflow/status/guillermo93SV/eqWinMusic/ci.yml?style=for-the-badge&label=CI%20Windows)](https://github.com/guillermo93SV/eqWinMusic/actions/workflows/ci.yml)
 [![VirusTotal 0/63 Clean](https://img.shields.io/badge/VirusTotal-0%2F63_Clean-4EA876?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/c4ab32cde4ef3a292ff1edcf33028ed2e7722c584d2c8e018f1642ec21c3e78b)
 [![Build Provenance](https://img.shields.io/badge/Provenance-Sigstore_Attested-4EA876?style=for-the-badge&logo=sigstore&logoColor=white)](https://github.com/guillermo93SV/eqWinMusic/attestations/87330446)
