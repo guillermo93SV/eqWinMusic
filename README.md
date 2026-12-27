@@ -9,16 +9,14 @@ Boutique desktop studio hardware rack for Windows · Built with **Rust + Tauri 2
 [![Latest Release](https://img.shields.io/github/v/release/guillermo93SV/eqWinMusic?style=for-the-badge&color=D9A441&label=Release)](https://github.com/guillermo93SV/eqWinMusic/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/guillermo93SV/eqWinMusic/total?style=for-the-badge&color=4EA876&label=Downloads)](https://github.com/guillermo93SV/eqWinMusic/releases)
 [![Windows CI](https://img.shields.io/github/actions/workflow/status/guillermo93SV/eqWinMusic/ci.yml?style=for-the-badge&label=CI%20Windows)](https://github.com/guillermo93SV/eqWinMusic/actions/workflows/ci.yml)
-[![VirusTotal Report](https://img.shields.io/badge/VirusTotal-Scan_Report-394EFF?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/046d10c2f3d38258310c1bbb432b712f5d84ac76b9a21cb75769f4c73e1f76a9)
-[![Build Provenance](https://img.shields.io/badge/Provenance-Sigstore_Attested-4EA876?style=for-the-badge&logo=sigstore&logoColor=white)](https://github.com/guillermo93SV/eqWinMusic/attestations)
+[![VirusTotal 0/63 Clean](https://img.shields.io/badge/VirusTotal-0%2F63_Clean-4EA876?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/c4ab32cde4ef3a292ff1edcf33028ed2e7722c584d2c8e018f1642ec21c3e78b)
+[![Build Provenance](https://img.shields.io/badge/Provenance-Sigstore_Attested-4EA876?style=for-the-badge&logo=sigstore&logoColor=white)](https://github.com/guillermo93SV/eqWinMusic/attestations/87330446)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-5B9BD5?style=for-the-badge)](https://github.com/guillermo93SV/eqWinMusic/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-9E9B94?style=for-the-badge)](LICENSE)
 
 <br />
 
-[![Download Windows Installer (.exe)](https://img.shields.io/badge/Download_for_Windows_10%2F11-Setup_.EXE_(Recomendado)-D9A441?style=for-the-badge&logo=windows&logoColor=111112)](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64-setup.exe)
-&nbsp;
-[![Download MSI Package](https://img.shields.io/badge/Download_MSI-Windows_Installer-2E2E33?style=for-the-badge)](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi)
+[![Download Windows Installer (.msi)](https://img.shields.io/badge/Download_for_Windows_10%2F11-Installer_.MSI_(0%2F63_Clean)-D9A441?style=for-the-badge&logo=windows&logoColor=111112)](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi)
 &nbsp;
 [![All Releases](https://img.shields.io/badge/All_Releases-GitHub-1F1F22?style=for-the-badge&logo=github)](https://github.com/guillermo93SV/eqWinMusic/releases)
 
@@ -46,11 +44,10 @@ Boutique desktop studio hardware rack for Windows · Built with **Rust + Tauri 2
    ```powershell
    winget install VB-Audio.VirtualCable
    ```
-   *(O descárgalo desde la [página oficial de VB-Audio](https://vb-audio.com/Cable/). El instalador de `eqWinMusic` también detecta automáticamente si te falta y te ofrece abrir el enlace.)*
+   *(O descárgalo desde la [página oficial de VB-Audio](https://vb-audio.com/Cable/). Al abrir `eqWinMusic`, la propia app detecta si te falta VB-Cable y te ofrece abrir el enlace oficial.)*
 
-2. **Descarga y ejecuta el instalador de `eqWinMusic`:**
-   - 👉 **[eqWinMusic_0.2.0_x64-setup.exe](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64-setup.exe)** *(Instalador NSIS recomendado con actualizaciones automáticas firmadas)*
-   - 👉 **[eqWinMusic_0.2.0_x64_es-ES.msi](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi)** *(Paquete MSI alternativo)*
+2. **Descarga y ejecuta el instalador oficial de `eqWinMusic`:**
+   - 👉 **[eqWinMusic_0.2.0_x64_es-ES.msi](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi)** *(Windows Installer MSI oficial — **0/63 limpio en VirusTotal**, con actualizaciones automáticas firmadas)*
 
 Al abrir `eqWinMusic`, el ruteo `CABLE Output → Tus Bocinas/Audífonos` se activa automáticamente (restaurando tus bocinas físicas al salir) y el control de volumen del teclado/barra de tareas se sincroniza en tiempo real.
 
@@ -129,13 +126,12 @@ npm run build
 cd src-tauri
 cargo test
 
-# 3. Generar ejecutable + instaladores oficiales NSIS (.exe) y MSI (.msi)
+# 3. Generar ejecutable + instalador oficial Windows MSI (.msi)
 cd ..
-npx tauri build --bundles nsis,msi
+npx tauri build --bundles msi
 ```
 
-Los instaladores se generan en:
-- `app/src-tauri/target/release/bundle/nsis/eqWinMusic_0.2.0_x64-setup.exe`
+El instalador se genera en:
 - `app/src-tauri/target/release/bundle/msi/eqWinMusic_0.2.0_x64_es-ES.msi`
 
 *(Opcional — módulos nativos C++20):*
