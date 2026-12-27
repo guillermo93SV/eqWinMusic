@@ -9,6 +9,8 @@ Boutique desktop studio hardware rack for Windows · Built with **Rust + Tauri 2
 [![Latest Release](https://img.shields.io/github/v/release/guillermo93SV/eqWinMusic?style=for-the-badge&color=D9A441&label=Release)](https://github.com/guillermo93SV/eqWinMusic/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/guillermo93SV/eqWinMusic/total?style=for-the-badge&color=4EA876&label=Downloads)](https://github.com/guillermo93SV/eqWinMusic/releases)
 [![Windows CI](https://img.shields.io/github/actions/workflow/status/guillermo93SV/eqWinMusic/ci.yml?style=for-the-badge&label=CI%20Windows)](https://github.com/guillermo93SV/eqWinMusic/actions/workflows/ci.yml)
+[![VirusTotal Report](https://img.shields.io/badge/VirusTotal-Scan_Report-394EFF?style=for-the-badge&logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/046d10c2f3d38258310c1bbb432b712f5d84ac76b9a21cb75769f4c73e1f76a9)
+[![Build Provenance](https://img.shields.io/badge/Provenance-Sigstore_Attested-4EA876?style=for-the-badge&logo=sigstore&logoColor=white)](https://github.com/guillermo93SV/eqWinMusic/attestations)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-5B9BD5?style=for-the-badge)](https://github.com/guillermo93SV/eqWinMusic/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-9E9B94?style=for-the-badge)](LICENSE)
 
