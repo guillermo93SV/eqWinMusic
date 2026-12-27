@@ -18,7 +18,7 @@ Procesamiento **32-bit Float** en tiempo real para todo tu sistema · **Rust + T
 </p>
 
 <p>
-  <a href="https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi"><img src="docs/assets/badges/download-msi.svg" alt="Descargar eqWinMusic v0.2.0 MSI" /></a>
+  <a href="https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi"><img src="docs/assets/badges/download-windows-msi.svg" width="396" height="42" alt="Descargar eqWinMusic v0.2.0 MSI" /></a>
 </p>
 
 <sub>
