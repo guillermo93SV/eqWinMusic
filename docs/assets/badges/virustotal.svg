@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="20" role="img" aria-label="VirusTotal: 0/63 Clean">
+  <title>VirusTotal: 0/63 Clean</title>
+  <clipPath id="r"><rect width="150" height="20" rx="3" fill="#fff"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="72" height="20" fill="#26262A"/>
+    <rect x="72" width="78" height="20" fill="#3E8E63"/>
+  </g>
+  <rect x="0.5" y="0.5" width="149" height="19" rx="2.5" fill="none" stroke="#3D3D44" stroke-opacity="0.6"/>
+  <g fill="#F1EFEA" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="10.5">
+    <text x="36.0" y="13.8" fill="#E6E3DC">VirusTotal</text>
+    <text x="111.0" y="13.8" fill="#FFFFFF" font-weight="700">0/63 Clean</text>
+  </g>
+</svg>

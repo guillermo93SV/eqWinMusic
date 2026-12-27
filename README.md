@@ -9,16 +9,16 @@
 Procesamiento **32-bit Float** en tiempo real para todo tu sistema · **Rust + Tauri 2 + React/TypeScript + C++20**
 
 <p>
-  <a href="https://github.com/guillermo93SV/eqWinMusic/releases/latest"><img src="https://img.shields.io/badge/Release-v0.2.0-D9A441?style=flat-square" alt="Release v0.2.0" /></a>
-  <a href="https://github.com/guillermo93SV/eqWinMusic/releases"><img src="https://img.shields.io/github/downloads/guillermo93SV/eqWinMusic/v0.2.0/eqWinMusic_0.2.0_x64_es-ES.msi?displayAssetName=false&label=Downloads&color=4EA876&style=flat-square" alt="Downloads" /></a>
+  <a href="https://github.com/guillermo93SV/eqWinMusic/releases/latest"><img src="docs/assets/badges/release.svg" alt="Release v0.2.0" /></a>
+  <a href="https://github.com/guillermo93SV/eqWinMusic/releases"><img src="https://badgen.net/github/assets-dl/guillermo93SV/eqWinMusic?label=Downloads&color=3E8E63" alt="Downloads" /></a>
   <a href="https://github.com/guillermo93SV/eqWinMusic/actions/workflows/ci.yml"><img src="https://github.com/guillermo93SV/eqWinMusic/actions/workflows/ci.yml/badge.svg" alt="CI Windows" /></a>
-  <a href="https://www.virustotal.com/gui/file/c4ab32cde4ef3a292ff1edcf33028ed2e7722c584d2c8e018f1642ec21c3e78b"><img src="https://img.shields.io/badge/VirusTotal-0%2F63%20Clean-4EA876?style=flat-square&logo=virustotal&logoColor=white" alt="VirusTotal 0/63 Clean" /></a>
-  <a href="https://github.com/guillermo93SV/eqWinMusic/attestations/87330446"><img src="https://img.shields.io/badge/Sigstore-Attested-5B9BD5?style=flat-square&logo=sigstore&logoColor=white" alt="Sigstore Attested" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3D3D44?style=flat-square" alt="License MIT" /></a>
+  <a href="https://www.virustotal.com/gui/file/c4ab32cde4ef3a292ff1edcf33028ed2e7722c584d2c8e018f1642ec21c3e78b"><img src="docs/assets/badges/virustotal.svg" alt="VirusTotal 0/63 Clean" /></a>
+  <a href="https://github.com/guillermo93SV/eqWinMusic/attestations/87330446"><img src="docs/assets/badges/sigstore.svg" alt="Sigstore Attested" /></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="License MIT" /></a>
 </p>
 
 <p>
-  <a href="https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi"><img src="https://img.shields.io/badge/Descargar_para_Windows_10%2F11-Installer_.MSI_(v0.2.0)-D9A441?style=for-the-badge&logo=windows&logoColor=111112" alt="Descargar eqWinMusic v0.2.0 MSI" /></a>
+  <a href="https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi"><img src="docs/assets/badges/download-msi.svg" alt="Descargar eqWinMusic v0.2.0 MSI" /></a>
 </p>
 
 <sub>
