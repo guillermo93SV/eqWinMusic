@@ -11,24 +11,28 @@ jobs:
     name: Native C++20 (DSP, IPC, GFX APO)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Setup MSVC Developer Environment
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      - name: Configure CMake
+      - name: Configure, Build & Test Native C++20 (MSVC + Ninja)
         shell: pwsh
-        run: cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) {
+            Write-Error "Visual Studio C++ build tools not found via vswhere.exe"
+            exit 1
+          }
+          Import-Module "$vsPath\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64"
 
-      - name: Build Native Targets
-        shell: pwsh
-        run: cmake --build native/build --parallel
+          cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run C++ Unit Tests
-        shell: pwsh
-        run: ctest --test-dir native/build --output-on-failure -V
+          cmake --build native/build --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          ctest --test-dir native/build --output-on-failure -V
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   frontend-ts:
     name: Frontend (TypeScript, Vitest, Vite Build)
@@ -37,11 +41,11 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: app/package-lock.json
 
@@ -58,11 +62,11 @@ jobs:
     name: Backend (Rust / Tauri 2 / WASAPI)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: app/package-lock.json
 
@@ -77,11 +81,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri
+          shared-key: "release-msi-profile"
 
-      - name: Run Rust Unit Tests
+      - name: Run Rust Unit Tests (Release Profile)
         working-directory: app/src-tauri
-        run: cargo test --verbose
-
-      - name: Check Release Build
-        working-directory: app/src-tauri
-        run: cargo check --release
+        run: cargo test --release --verbose
