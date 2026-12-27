@@ -90,12 +90,12 @@ Al abrir `eqWinMusic`, el ruteo `CABLE Output → Tus Bocinas/Audífonos` se act
 
 ```text
 UI de Escritorio (React 19 + TypeScript en Tauri 2 WebView2 — Warm Studio Graphite & Brass)
-  • Barra simétrica IN -> DSP -> OUT + Rack Vertical de 3 etapas + Master Output 60 fps
+  • Barra simétrica IN -> DSP -> OUT + Rack Vertical de 4 etapas + Master Output 60 fps
         │ IPC Tauri (comandos + eventos de espectro FFT 4096-pt y telemetría)
         ▼
 Motor Nativo en Tiempo Real (Rust + windows-rs WASAPI 32-bit Float)
   • WasapiPassthroughEngine (CABLE Output / Line-In -> DSP -> Bocinas físicas)
-  • Cascada DSP: InputLeveler -> Epicenter Synth -> Gain -> EQ + Shelves -> PFM 24dB -> Balance -> Master Limiter
+  • Cascada DSP: InputLeveler -> Epicenter Synth -> Gain -> EQ + Shelves -> Auto-Loudness -> PFM 24dB -> Stereo Stage -> Balance -> Master Limiter
   • VolumeSyncService (teclado/taskbar <-> bocinas) + WasapiDeviceWatcher (hot-plug & Super Presets)
   • WasapiSessionMixer (IAudioSessionManager2) + JsonSessionStore (%APPDATA%\eqWinMusic)
         │ (Módulo experimental opcional)
@@ -119,13 +119,13 @@ Motor C++20 GFX APO (native/eqwin-dsp, eqwin-ipc, eqwin-apo, eqwin-apo-ctl)
 Requisitos: **Node.js 22+**, **Rust stable (`msvc`)**, **Visual Studio Build Tools (MSVC + Windows SDK)**.
 
 ```powershell
-# 1. Instalar dependencias y ejecutar tests del Frontend (61 tests Vitest)
+# 1. Instalar dependencias y ejecutar tests del Frontend (71 tests Vitest)
 cd app
 npm install
 npm test
 npm run build
 
-# 2. Ejecutar tests del Backend Rust (68 tests)
+# 2. Ejecutar tests del Backend Rust (80 tests)
 cd src-tauri
 cargo test
 
@@ -144,6 +144,14 @@ cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build native/build
 ctest --test-dir native/build --output-on-failure -V
 ```
+
+---
+
+## Seguridad, Privacidad y Política de Firmado (Code Signing Policy)
+
+- **100% local y sin telemetría:** todo el audio y tus presets se procesan únicamente en tu PC (`%APPDATA%\eqWinMusic`).
+- **Compilación transparente:** todos los instaladores oficiales se compilan en **GitHub Actions**, incluyen **GitHub Build Provenance Attestation (Sigstore)**, `SHA256SUMS.txt` y escaneo automático en **VirusTotal**.
+- **Code Signing Policy:** consulta nuestra política completa de seguridad, privacidad y firmado de código (SignPath Foundation) en **[SECURITY.md](SECURITY.md)**.
 
 ---
 
