@@ -51,6 +51,7 @@
         "languages": ["Spanish", "English"],
         "displayLanguageSelector": false,
         "installMode": "both",
+        "compression": "none",
         "installerHooks": "./nsis/hooks.nsh"
       },
       "wix": {

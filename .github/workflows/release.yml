@@ -117,9 +117,9 @@ jobs:
                 $upload = Invoke-RestMethod -Uri "https://www.virustotal.com/api/v3/files" -Method Post -Headers $headers -Form $form -TimeoutSec 120
                 $analysisId = $upload.data.id
 
-                # Poll briefly (up to 45s) for scan summary without stalling release
+                # Poll up to 120s for scan summary without stalling release
                 $summary = "Scan submitted"
-                for ($attempt = 0; $attempt -lt 9; $attempt++) {
+                for ($attempt = 0; $attempt -lt 24; $attempt++) {
                   Start-Sleep -Seconds 5
                   $report = Invoke-RestMethod -Uri "https://www.virustotal.com/api/v3/analyses/$analysisId" -Method Get -Headers $headers -TimeoutSec 30
                   if ($report.data.attributes.status -eq "completed") {
@@ -131,6 +131,7 @@ jobs:
                     break
                   }
                 }
+                Write-Host "VirusTotal result for $($file.Name) ($hash): $summary -> $vtUrl"
                 $vtStatus = "[$summary]($vtUrl)"
               } catch {
                 Write-Warning "VirusTotal scan skipped for $($file.Name): $($_.Exception.Message)"
