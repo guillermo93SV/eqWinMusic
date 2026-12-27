@@ -39,7 +39,7 @@
     "publisher": "eqWinMusic Open Source",
     "category": "Music",
     "shortDescription": "Native Windows System-Wide Parametric Equalizer, Epicenter Bass & Per-App Mixer",
-    "longDescription": "eqWinMusic is an open-source, eqMac-inspired real-time system audio rack for Windows 10/11 featuring 3/10/32-band EQ, Purist Epicenter sub-harmonic bass restoration, Auto-Leveler, Master Limiter, and per-app WASAPI mixer. Requires VB-Audio Virtual Cable for system-wide audio routing.",
+    "longDescription": "eqWinMusic is an open-source native Windows 10/11 studio audio rack featuring a 4-stage vertical DSP chain (Auto-Leveler, Purist Epicenter sub-harmonic bass restorer, 3/10/32-band EQ + Shelves, Stereo Stage), Auto-Loudness, Master Limiter, and per-app WASAPI mixer. Requires VB-Audio Virtual Cable for system-wide audio routing.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

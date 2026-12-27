@@ -4,7 +4,7 @@
 
 **Native Windows 10/11 System-Wide Audio Rack, Parametric Equalizer, Purist Epicenter Sub-Bass & Per-App Mixer**
 
-Inspired by [eqMac](https://eqmac.app/) & boutique studio hardware racks · Built with **Rust + Tauri 2 + React/TypeScript + C++20**
+Boutique desktop studio hardware rack for Windows · Built with **Rust + Tauri 2 + React/TypeScript + C++20**
 
 [![Latest Release](https://img.shields.io/github/v/release/guillermo93SV/eqWinMusic?style=for-the-badge&color=D9A441&label=Release)](https://github.com/guillermo93SV/eqWinMusic/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/guillermo93SV/eqWinMusic/total?style=for-the-badge&color=4EA876&label=Downloads)](https://github.com/guillermo93SV/eqWinMusic/releases)
@@ -99,7 +99,9 @@ Motor Nativo en Tiempo Real (Rust + windows-rs WASAPI 32-bit Float)
 Motor C++20 GFX APO (native/eqwin-dsp, eqwin-ipc, eqwin-apo, eqwin-apo-ctl)
 ```
 
-Documentación técnica detallada en `docs/`:
+## Manual de uso y documentación
+
+- 📘 **[Manual de Uso Completo (Español)](docs/USER_GUIDE.md)** — guía paso a paso de ruteo `IN/OUT`, Rack de 4 etapas, Epicenter, Auto-Loudness, Master Limiter, Presets, `A|B` y atajos globales.
 - [Arquitectura del sistema](docs/ARCHITECTURE.md)
 - [Estándares de Ingeniería y POO](docs/ENGINEERING_STANDARDS.md)
 - [Diseño del motor DSP](docs/DSP_DESIGN.md)
