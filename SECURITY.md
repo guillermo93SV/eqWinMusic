@@ -28,8 +28,7 @@ Free code signing is provided by [SignPath.io](https://signpath.io/), certificat
 ### Trusted Build & Signing Scope
 - **Build Environment:** Official releases are built **exclusively** in clean, ephemeral **GitHub Actions** (`windows-latest`) runners via [`.github/workflows/release.yml`](.github/workflows/release.yml). Local developer builds are never signed with the Foundation certificate.
 - **Signed Artifacts (First-Party Only):**
-  - `eqWinMusic_<version>_x64-setup.exe` (Windows NSIS installer & Tauri signed auto-updater bundle)
-  - `eqWinMusic_<version>_x64_es-ES.msi` (Windows WiX MSI installer)
+  - `eqWinMusic_<version>_x64_es-ES.msi` (official Windows Installer MSI package & Tauri signed auto-updater bundle)
   - `eqwinmusic.exe` (eqWinMusic native Windows desktop application binary)
 - **No Third-Party Binaries:** Only first-party binaries compiled directly from this public MIT repository are signed. External optional audio drivers (such as VB-Audio Virtual Cable) are never bundled or re-signed; users download them directly from their official vendor website.
 

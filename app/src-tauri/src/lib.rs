@@ -342,8 +342,18 @@ mod config_regression_tests {
             .filter_map(Value::as_str)
             .collect();
         assert!(
-            targets.contains(&"nsis"),
-            "bundle.targets must include \"nsis\""
+            targets.contains(&"msi"),
+            "bundle.targets must include \"msi\" for VirusTotal-clean Windows Installer distribution"
+        );
+
+        let cargo_toml = include_str!("../Cargo.toml");
+        assert!(
+            !cargo_toml.contains("strip = true"),
+            "Cargo.toml must not use strip = true (triggers Windows Defender Bearfoos.A!ml false positive)"
+        );
+        assert!(
+            !cargo_toml.contains("opt-level = \"s\""),
+            "Cargo.toml must not use opt-level = \"s\" (triggers Windows Defender ML heuristics)"
         );
 
         let icons = bundle["icon"]

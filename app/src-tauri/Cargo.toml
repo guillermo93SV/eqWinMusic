@@ -2,7 +2,7 @@
 name = "eqwinmusic"
 version = "0.2.0"
 description = "Native system-wide parametric equalizer & per-app audio mixer for Windows"
-authors = ["eqWinMusic Contributors"]
+authors = ["Guillermo Melendez"]
 edition = "2021"
 license = "MIT"
 
@@ -50,8 +50,8 @@ windows = { version = "0.58", features = [
 ] }
 
 [profile.release]
-panic = "abort"
-codegen-units = 1
-lto = true
-opt-level = "s"
-strip = true
+# Transparent standard release layout: avoids aggressive strip/size-packing patterns
+# that trigger Windows Defender ML heuristics (Bearfoos.A!ml) and improves DSP codegen.
+opt-level = 3
+lto = "thin"
+strip = "none"
