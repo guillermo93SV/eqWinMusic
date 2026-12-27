@@ -52,7 +52,9 @@ Boutique desktop studio hardware rack for Windows · Built with **Rust + Tauri 2
 
 Al abrir `eqWinMusic`, el ruteo `CABLE Output → Tus Bocinas/Audífonos` se activa automáticamente (restaurando tus bocinas físicas al salir) y el control de volumen del teclado/barra de tareas se sincroniza en tiempo real.
 
-> **Nota sobre Windows SmartScreen:** `eqWinMusic` es software **100% open-source y gratuito** sin certificado comercial EV de Microsoft. Si Windows SmartScreen muestra *"Windows protegió su PC"*, haz clic en **Más información → Ejecutar de todas formas**. También puedes auditar el código completo, verificar las compilaciones públicas en [GitHub Actions](https://github.com/guillermo93SV/eqWinMusic/actions) o compilarlo localmente desde el código fuente.
+> **Verificación de seguridad y Windows SmartScreen:** `eqWinMusic` es software **100% open-source y gratuito** sin certificado comercial EV de Microsoft. Si Windows SmartScreen muestra *"Windows protegió su PC"*, haz clic en **Más información → Ejecutar de todas formas**. Cada lanzamiento incluye:
+> - **`SHA256SUMS.txt`** y enlaces directos de verificación en **VirusTotal** en las notas del [Release](https://github.com/guillermo93SV/eqWinMusic/releases/latest).
+> - **GitHub Build Provenance Attestation (Sigstore)** generada automáticamente en [GitHub Actions](https://github.com/guillermo93SV/eqWinMusic/actions) para comprobar que el instalador salió directamente de este código abierto.
 
 ---
 
