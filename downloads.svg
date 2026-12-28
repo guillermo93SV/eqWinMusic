@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="102" height="20" role="img" aria-label="Downloads: 38">
-  <title>Downloads: 38</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="102" height="20" role="img" aria-label="Downloads: 39">
+  <title>Downloads: 39</title>
   <clipPath id="r"><rect width="102" height="20" rx="3" fill="#fff"/></clipPath>
   <g clip-path="url(#r)">
     <rect width="68" height="20" fill="#26262A"/>
@@ -8,6 +8,6 @@
   <rect x="0.5" y="0.5" width="101" height="19" rx="2.5" fill="none" stroke="#3D3D44" stroke-opacity="0.6"/>
   <g fill="#F1EFEA" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="10.5">
     <text x="34" y="13.8" fill="#E6E3DC">Downloads</text>
-    <text x="85" y="13.8" fill="#FFFFFF" font-weight="700">38</text>
+    <text x="85" y="13.8" fill="#FFFFFF" font-weight="700">39</text>
   </g>
 </svg>
