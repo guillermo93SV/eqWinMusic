@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   native-cpp:
     name: Native C++20 (DSP, IPC, GFX APO)
