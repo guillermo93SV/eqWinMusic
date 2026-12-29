@@ -2,7 +2,7 @@ name: Release Metrics & Exact MSI Downloads Badge
 
 on:
   schedule:
-    # Refresh exact accumulated installer Downloads badge every 6 hours; archive weekly Issue table on Sundays
+    # Refresh exact accumulated installer Downloads badge & daily history every 6 hours
     - cron: "0 */6 * * *"
   workflow_dispatch:
 
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   record-metrics:
-    name: Update Exact Installer Downloads Badge & Metrics
+    name: Update Exact Installer Downloads Badge & History
     runs-on: ubuntu-latest
     steps:
       - name: Collect Exact Installer Downloads & Update Badges Branch
@@ -25,6 +25,7 @@ jobs:
         run: |
           $nowUtc = (Get-Date).ToUniversalTime()
           $date = $nowUtc.ToString("yyyy-MM-dd")
+          $isoNow = $nowUtc.ToString("yyyy-MM-ddTHH:mm:ssZ")
 
           # 1. Repo community stats (public — works with default GITHUB_TOKEN)
           $repoInfo = gh api "repos/$env:REPO" | ConvertFrom-Json
@@ -34,8 +35,10 @@ jobs:
           # 2. Exact installer downloads across all releases (strictly excludes latest.json, .sig, SHA256SUMS.txt)
           $releases = gh api "repos/$env:REPO/releases" | ConvertFrom-Json
           $totalInstallerDownloads = 0
+          $totalUpdaterChecks = 0
           $latestMsiDownloads = 0
           $latestTag = ""
+          $perVersion = [ordered]@{}
           $breakdownLines = @()
 
           foreach ($rel in $releases) {
@@ -47,13 +50,49 @@ jobs:
                 if ([string]::IsNullOrEmpty($latestTag) -and $asset.name -like '*.msi') {
                   $latestMsiDownloads += [int]$asset.download_count
                 }
+              } elseif ($asset.name -eq 'latest.json') {
+                $totalUpdaterChecks += [int]$asset.download_count
               }
             }
             if ([string]::IsNullOrEmpty($latestTag)) { $latestTag = $rel.tag_name }
+            $perVersion[$rel.tag_name] = $relInst
             $breakdownLines += "- ``$($rel.tag_name)``: **$relInst** installer downloads"
           }
 
-          # 3. Generate studio-matched SVG badge showing accumulated real installer downloads across releases
+          # 3. Optional 14-day Traffic stats (requires Fine-Grained PAT with Administration: Read-only in TRAFFIC_TOKEN)
+          $viewsCell = "_(add TRAFFIC_TOKEN)_"
+          $views14d = $null
+          $uniqueVisitors14d = $null
+          $topReferrers = @()
+          $referrersSummary = ""
+
+          if (-not [string]::IsNullOrWhiteSpace($env:TRAFFIC_TOKEN)) {
+            try {
+              $headers = @{
+                Authorization          = "Bearer $env:TRAFFIC_TOKEN"
+                Accept                 = "application/vnd.github+json"
+                "X-GitHub-Api-Version" = "2022-11-28"
+              }
+              $views = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/traffic/views" -Headers $headers
+              $views14d = [int]$views.count
+              $uniqueVisitors14d = [int]$views.uniques
+              $viewsCell = "$views14d ($uniqueVisitors14d unique)"
+
+              $refs = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/traffic/popular/referrers" -Headers $headers
+              if ($refs.Count -gt 0) {
+                $topReferrers = @($refs | Select-Object -First 5 | ForEach-Object {
+                  [ordered]@{ referrer = $_.referrer; count = [int]$_.count; uniques = [int]$_.uniques }
+                })
+                $topText = ($topReferrers | Select-Object -First 3 | ForEach-Object { "$($_.referrer) ($($_.uniques))" }) -join ", "
+                $referrersSummary = "Top referrers: $topText"
+              }
+            } catch {
+              $viewsCell = "_(token error)_"
+              Write-Warning "Traffic API call failed: $($_.Exception.Message)"
+            }
+          }
+
+          # 4. Generate studio-matched SVG badge showing accumulated real installer downloads across releases
           $countStr = "$totalInstallerDownloads"
           $leftW = 68
           $rightW = [Math]::Max(34, ($countStr.Length * 9) + 16)
@@ -77,7 +116,7 @@ jobs:
           </svg>
           "@
 
-          # Push downloads.svg to dedicated orphan 'badges' branch (never pollutes main commit history)
+          # 5. Update orphan 'badges' branch with downloads.svg AND daily rolling history.json
           $badgeDir = Join-Path $env:RUNNER_TEMP "badges-branch"
           if (Test-Path $badgeDir) { Remove-Item $badgeDir -Recurse -Force }
           New-Item -ItemType Directory -Path $badgeDir | Out-Null
@@ -102,40 +141,89 @@ jobs:
           $svgPath = Join-Path $badgeDir "downloads.svg"
           [System.IO.File]::WriteAllText($svgPath, $svg + "`n", $utf8NoBom)
 
+          $historyPath = Join-Path $badgeDir "history.json"
+          $daysList = @()
+          if (Test-Path $historyPath) {
+            try {
+              $existingHist = Get-Content -Path $historyPath -Raw | ConvertFrom-Json
+              if ($existingHist.days) {
+                $daysList = @($existingHist.days | Where-Object { $_.date -ne $date })
+              }
+            } catch {
+              Write-Warning "Failed to parse existing history.json; rebuilding cleanly."
+            }
+          } else {
+            # Seed verified historical milestones recorded during initial v0.1.0 -> v0.2.0 launch
+            $daysList = @(
+              [ordered]@{
+                date              = "2026-12-25"
+                totalInstallers   = 2
+                updaterChecks     = 0
+                stars             = 0
+                forks             = 0
+                perVersion        = [ordered]@{ "v0.1.0" = 2 }
+                views14d          = 8
+                uniqueVisitors14d = 1
+                referrers         = @()
+              },
+              [ordered]@{
+                date              = "2026-12-27"
+                totalInstallers   = 29
+                updaterChecks     = 31
+                stars             = 0
+                forks             = 0
+                perVersion        = [ordered]@{ "v0.2.0" = 27; "v0.1.0" = 2 }
+                views14d          = 135
+                uniqueVisitors14d = 6
+                referrers         = @()
+              },
+              [ordered]@{
+                date              = "2026-12-28"
+                totalInstallers   = 42
+                updaterChecks     = 45
+                stars             = 0
+                forks             = 0
+                perVersion        = [ordered]@{ "v0.2.0" = 40; "v0.1.0" = 2 }
+                views14d          = 135
+                uniqueVisitors14d = 6
+                referrers         = @()
+              }
+            ) | Where-Object { $_.date -lt $date }
+          }
+
+          $todayEntry = [ordered]@{
+            date              = $date
+            totalInstallers   = $totalInstallerDownloads
+            updaterChecks     = $totalUpdaterChecks
+            stars             = $stars
+            forks             = $forks
+            perVersion        = $perVersion
+            views14d          = $views14d
+            uniqueVisitors14d = $uniqueVisitors14d
+            referrers         = $topReferrers
+          }
+          $daysList = @($daysList + $todayEntry | Sort-Object -Property date)
+
+          $historyPayload = [ordered]@{
+            repo      = $env:REPO
+            updatedAt = $isoNow
+            days      = $daysList
+          }
+          $historyJson = $historyPayload | ConvertTo-Json -Depth 6
+          [System.IO.File]::WriteAllText($historyPath, $historyJson + "`n", $utf8NoBom)
+
           $changed = (git status --porcelain)
           if (-not $hasBadges -or -not [string]::IsNullOrWhiteSpace($changed)) {
-            git add downloads.svg
-            git commit -q -m "chore(badge): update exact installer downloads ($countStr)"
+            git add downloads.svg history.json
+            git commit -q -m "chore(badge): update exact installer downloads ($countStr) & daily history"
             git push -q origin badges
-            Write-Host "Updated badges/downloads.svg -> Downloads: $countStr"
+            Write-Host "Updated badges/downloads.svg ($countStr) and badges/history.json ($($daysList.Count) days)"
           } else {
-            Write-Host "badges/downloads.svg unchanged ($countStr)"
+            Write-Host "badges branch unchanged ($countStr)"
           }
           Pop-Location
 
-          # 4. Write GitHub Actions Job Summary
-          $viewsCell = "_(add TRAFFIC_TOKEN)_"
-          $referrersSummary = ""
-          if (-not [string]::IsNullOrWhiteSpace($env:TRAFFIC_TOKEN)) {
-            try {
-              $headers = @{
-                Authorization          = "Bearer $env:TRAFFIC_TOKEN"
-                Accept                 = "application/vnd.github+json"
-                "X-GitHub-Api-Version" = "2022-11-28"
-              }
-              $views = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/traffic/views" -Headers $headers
-              $viewsCell = "$($views.count) ($($views.uniques) unique)"
-              $refs = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/traffic/popular/referrers" -Headers $headers
-              if ($refs.Count -gt 0) {
-                $top = ($refs | Select-Object -First 3 | ForEach-Object { "$($_.referrer) ($($_.uniques))" }) -join ", "
-                $referrersSummary = "Top referrers: $top"
-              }
-            } catch {
-              $viewsCell = "_(token error)_"
-              Write-Warning "Traffic API call failed: $($_.Exception.Message)"
-            }
-          }
-
+          # 6. Write GitHub Actions Job Summary
           $row = "| $date | **$latestMsiDownloads** ($latestTag) | **$totalInstallerDownloads** | $stars | $forks | $viewsCell |"
           $summary = @(
             "## eqWinMusic Metrics — $date"
@@ -150,7 +238,7 @@ jobs:
           ) -join "`n"
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
 
-          # 5. Update rolling Issue #1 history on Sundays (or manual workflow_dispatch)
+          # 7. Update rolling Issue #1 history on Sundays (or manual workflow_dispatch)
           if ($env:EVENT_NAME -eq "workflow_dispatch" -or $nowUtc.DayOfWeek -eq [System.DayOfWeek]::Sunday) {
             $issueTitle = "Weekly Release & Community Metrics"
             $existing = gh issue list --repo $env:REPO --state all --search "in:title `"$issueTitle`"" --json number,title,body | ConvertFrom-Json | Where-Object { $_.title -eq $issueTitle } | Select-Object -First 1
