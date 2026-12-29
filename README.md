@@ -9,22 +9,22 @@
 Procesamiento **32-bit Float** en tiempo real para todo tu sistema · **Rust + Tauri 2 + React/TypeScript + C++20**
 
 <p>
-  <a href="https://github.com/guillermo93SV/eqWinMusic/releases/latest"><img src="docs/assets/badges/release.svg" alt="Release v0.2.0" /></a>
+  <a href="https://github.com/guillermo93SV/eqWinMusic/releases/latest"><img src="docs/assets/badges/release.svg" alt="Release v0.2.1" /></a>
   <a href="https://github.com/guillermo93SV/eqWinMusic/releases"><img src="https://raw.githubusercontent.com/guillermo93SV/eqWinMusic/badges/downloads.svg" alt="Downloads" /></a>
   <a href="https://github.com/guillermo93SV/eqWinMusic/actions/workflows/ci.yml"><img src="https://github.com/guillermo93SV/eqWinMusic/actions/workflows/ci.yml/badge.svg" alt="CI Windows" /></a>
-  <a href="https://www.virustotal.com/gui/file/c4ab32cde4ef3a292ff1edcf33028ed2e7722c584d2c8e018f1642ec21c3e78b"><img src="docs/assets/badges/virustotal.svg" alt="VirusTotal 0/63 Clean" /></a>
-  <a href="https://github.com/guillermo93SV/eqWinMusic/attestations/87330446"><img src="docs/assets/badges/sigstore.svg" alt="Sigstore Attested" /></a>
+  <a href="https://www.virustotal.com/gui/file/3f085ba52e8e685bc7288fc828b02ef6a86e6acd5034282e52e3c2ad165986b1"><img src="docs/assets/badges/virustotal.svg" alt="VirusTotal 0/63 Clean" /></a>
+  <a href="https://github.com/guillermo93SV/eqWinMusic/attestations/88179918"><img src="docs/assets/badges/sigstore.svg" alt="Sigstore Attested" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="License MIT" /></a>
 </p>
 
 <p>
-  <a href="https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi"><img src="docs/assets/badges/download-windows-msi.svg" width="396" height="42" alt="Descargar eqWinMusic v0.2.0 MSI" /></a>
+  <a href="https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.1_x64_es-ES.msi"><img src="docs/assets/badges/download-windows-msi.svg" width="396" height="42" alt="Descargar eqWinMusic v0.2.1 MSI" /></a>
 </p>
 
 <sub>
   <a href="docs/USER_GUIDE.md">Manual de Uso</a> &nbsp;·&nbsp;
-  <a href="https://www.virustotal.com/gui/file/c4ab32cde4ef3a292ff1edcf33028ed2e7722c584d2c8e018f1642ec21c3e78b">Reporte VirusTotal (0/63)</a> &nbsp;·&nbsp;
-  <a href="https://github.com/guillermo93SV/eqWinMusic/attestations/87330446">Atestación Sigstore</a> &nbsp;·&nbsp;
+  <a href="https://www.virustotal.com/gui/file/3f085ba52e8e685bc7288fc828b02ef6a86e6acd5034282e52e3c2ad165986b1">Reporte VirusTotal (0/63)</a> &nbsp;·&nbsp;
+  <a href="https://github.com/guillermo93SV/eqWinMusic/attestations/88179918">Atestación Sigstore</a> &nbsp;·&nbsp;
   <a href="https://github.com/guillermo93SV/eqWinMusic/releases">Todos los Releases</a> &nbsp;·&nbsp;
   <a href="SECURITY.md">Seguridad y Privacidad</a>
 </sub>
@@ -57,12 +57,12 @@ Procesamiento **32-bit Float** en tiempo real para todo tu sistema · **Rust + T
    *(O descárgalo desde la [web oficial de VB-Audio](https://vb-audio.com/Cable/). Si falta al abrir la app, `eqWinMusic` te avisa con un botón directo.)*
 
 2. **Descarga e instala `eqWinMusic`:**
-   - 👉 **[eqWinMusic_0.2.0_x64_es-ES.msi](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.0_x64_es-ES.msi)** *(Windows Installer oficial · **0/63 limpio en VirusTotal** · actualizaciones automáticas firmadas)*
+   - 👉 **[eqWinMusic_0.2.1_x64_es-ES.msi](https://github.com/guillermo93SV/eqWinMusic/releases/latest/download/eqWinMusic_0.2.1_x64_es-ES.msi)** *(Windows Installer oficial · **0/63 limpio en VirusTotal** · actualizaciones automáticas firmadas)*
 
 Al abrir la app, el ruteo `CABLE Output → Tus Bocinas/Audífonos` y la sincronización con tu volumen de teclado/barra de tareas se activan automáticamente (y al cerrar la app tus bocinas físicas se restauran solas).
 
 > [!TIP]
-> **Windows SmartScreen:** Al ser software open-source gratuito (solicitud de firma Authenticode en curso con *SignPath Foundation*), si aparece *"Windows protegió su PC"* haz clic en **Más información → Ejecutar de todas formas**. Puedes verificar el archivo con `SHA256SUMS.txt`, el [reporte de VirusTotal (0/63)](https://www.virustotal.com/gui/file/c4ab32cde4ef3a292ff1edcf33028ed2e7722c584d2c8e018f1642ec21c3e78b) y la [atestación Sigstore](https://github.com/guillermo93SV/eqWinMusic/attestations/87330446).
+> **Windows SmartScreen:** Al ser software open-source gratuito (solicitud de firma Authenticode en curso con *SignPath Foundation*), si aparece *"Windows protegió su PC"* haz clic en **Más información → Ejecutar de todas formas**. Puedes verificar el archivo con `SHA256SUMS.txt`, el [reporte de VirusTotal (0/63)](https://www.virustotal.com/gui/file/3f085ba52e8e685bc7288fc828b02ef6a86e6acd5034282e52e3c2ad165986b1) y la [atestación Sigstore](https://github.com/guillermo93SV/eqWinMusic/attestations/88179918).
 
 ---
 
