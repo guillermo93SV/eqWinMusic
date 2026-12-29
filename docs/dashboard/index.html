@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>eqWinMusic — Live Release & Installation Dashboard</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/badges/release.svg" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111112;
+      --surface: #171719;
+      --panel: #1F1F22;
+      --border: #2E2E33;
+      --border-strong: #3D3D44;
+      --text: #F1EFEA;
+      --muted: #9E9B94;
+      --brass: #D9A441;
+      --sage: #4EA876;
+      --steel: #5B9BD5;
+      --rose: #C97B84;
+      --orange: #E8622C;
+      --font-sans: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "Cascadia Code", "JetBrains Mono", ui-monospace, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 20px 48px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.45;
+    }
+    .container { max-width: 1020px; margin: 0 auto; display: grid; gap: 18px; }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img { width: 42px; height: 42px; border-radius: 10px; }
+    .brand h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+    .brand p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .segmented {
+      display: inline-flex;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+    }
+    .segmented button, .btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .segmented button.active { background: var(--brass); color: #141416; }
+    .btn {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+    }
+    .btn:hover { border-color: var(--brass); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-value { font-family: var(--font-mono); font-size: 28px; font-weight: 700; margin-top: 4px; color: var(--text); }
+    .kpi-value--brass { color: var(--brass); }
+    .kpi-value--sage { color: var(--sage); }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .main-grid { display: grid; grid-template-columns: 1.65fr 1fr; gap: 14px; }
+    @media (max-width: 780px) { .main-grid { grid-template-columns: 1fr; } }
+    h2 { margin: 0 0 4px; font-size: 14.5px; }
+    .sub { margin: 0 0 14px; font-size: 12px; color: var(--muted); }
+    .bar-row { display: grid; gap: 6px; margin-bottom: 14px; }
+    .bar-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; }
+    .mono { font-family: var(--font-mono); }
+    .dot { width: 9px; height: 9px; border-radius: 999px; display: inline-block; margin-right: 6px; }
+    .track { height: 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
+    .fill { height: 100%; border-radius: 999px; transition: width 0.35s ease; }
+    .donut-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+    .legend { width: 100%; display: grid; gap: 7px; font-size: 12.5px; }
+    .legend-row { display: flex; justify-content: space-between; align-items: center; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th { text-align: left; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    td { padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    tr:last-child td { border-bottom: 0; }
+    .num { text-align: right; font-family: var(--font-mono); }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+    }
+    .pill--inst { background: rgba(217, 164, 65, 0.16); color: #EBD29A; border: 1px solid rgba(217, 164, 65, 0.4); }
+    .pill--meta { background: rgba(158, 155, 148, 0.12); color: var(--muted); border: 1px solid var(--border); }
+    .status-line { font-size: 12px; color: var(--muted); font-family: var(--font-mono); }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="brand">
+        <img src="../../app/src-tauri/icons/128x128.png" alt="eqWinMusic" onerror="this.style.display='none'" />
+        <div>
+          <h1>eqWinMusic · Monitor de Instalaciones por Versión</h1>
+          <p id="status-line" class="status-line">Conectando en vivo a GitHub Releases API…</p>
+        </div>
+      </div>
+      <div class="controls">
+        <div class="segmented" role="group" aria-label="Filtro de descargas">
+          <button id="btn-inst" type="button" class="active">Solo Instaladores</button>
+          <button id="btn-all" type="button">Incluir latest.json</button>
+        </div>
+        <button id="btn-reload" type="button" class="btn">↻ Actualizar</button>
+        <button id="btn-csv" type="button" class="btn">⬇ Exportar CSV</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="card">
+        <div class="kpi-label">Instaladores Reales Totales</div>
+        <div id="kpi-total" class="kpi-value kpi-value--brass">—</div>
+        <div class="kpi-sub">Acumulado .msi y .exe</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Última Versión (<span id="kpi-latest-tag">—</span>)</div>
+        <div id="kpi-latest" class="kpi-value kpi-value--sage">—</div>
+        <div id="kpi-adoption" class="kpi-sub">Adopción —</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Consultas Auto-Updater</div>
+        <div id="kpi-updater" class="kpi-value">—</div>
+        <div class="kpi-sub">Peticiones a latest.json</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Estrellas / Forks</div>
+        <div id="kpi-community" class="kpi-value">—</div>
+        <div class="kpi-sub">Comunidad GitHub</div>
+      </div>
+    </section>
+
+    <section class="main-grid">
+      <div class="card">
+        <h2>Distribución por Versión</h2>
+        <p id="chart-sub" class="sub">Solo paquetes instalables (.msi / .exe)</p>
+        <div id="bars"></div>
+      </div>
+
+      <div class="card donut-wrap">
+        <div style="width:100%">
+          <h2>Cuota de Adopción</h2>
+          <p class="sub">Proporción por release publicado</p>
+        </div>
+        <svg id="donut" viewBox="0 0 180 180" width="164" height="164"></svg>
+        <div id="legend" class="legend"></div>
+      </div>
+    </section>
+
+    <section class="card" style="overflow-x:auto">
+      <h2>Detalle por Release y Artefacto</h2>
+      <p class="sub">Datos en tiempo real desde <code>api.github.com/repos/guillermo93SV/eqWinMusic/releases</code></p>
+      <table>
+        <thead>
+          <tr>
+            <th>Versión</th>
+            <th>Publicado</th>
+            <th>Archivo</th>
+            <th>Tipo</th>
+            <th class="num">Tamaño</th>
+            <th class="num">Descargas</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    const REPO = 'guillermo93SV/eqWinMusic';
+    const PALETTE = ['#4EA876', '#D9A441', '#5B9BD5', '#C97B84', '#E8622C'];
+    let releases = [];
+    let includeMeta = false;
+
+    const isInstaller = (name) => /\.(msi|exe)$/i.test(name);
+    const fmtSize = (b) => b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(2)} MB`;
+    const fmtDate = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
+
+    function render() {
+      document.getElementById('btn-inst').classList.toggle('active', !includeMeta);
+      document.getElementById('btn-all').classList.toggle('active', includeMeta);
+      document.getElementById('chart-sub').textContent = includeMeta
+        ? 'Instaladores + consultas de auto-update (latest.json)'
+        : 'Solo paquetes instalables (.msi / .exe)';
+
+      const summaries = releases.map((r, i) => {
+        const inst = r.assets.filter((a) => isInstaller(a.name)).reduce((s, a) => s + a.download_count, 0);
+        const upd = r.assets.filter((a) => a.name === 'latest.json').reduce((s, a) => s + a.download_count, 0);
+        const all = r.assets.reduce((s, a) => s + a.download_count, 0);
+        return { tag: r.tag_name, date: r.published_at, inst, upd, all, color: PALETTE[i % PALETTE.length] };
+      });
+
+      const totalInst = summaries.reduce((s, x) => s + x.inst, 0);
+      const totalUpd = summaries.reduce((s, x) => s + x.upd, 0);
+      const latest = summaries[0] || { tag: '—', inst: 0 };
+      const adoption = totalInst > 0 ? ((latest.inst / totalInst) * 100).toFixed(1) : '0.0';
+
+      document.getElementById('kpi-total').textContent = totalInst;
+      document.getElementById('kpi-latest-tag').textContent = latest.tag;
+      document.getElementById('kpi-latest').textContent = latest.inst;
+      document.getElementById('kpi-adoption').textContent = `${adoption}% del total histórico`;
+      document.getElementById('kpi-updater').textContent = totalUpd;
+
+      const metric = (x) => (includeMeta ? x.all : x.inst);
+      const totalMetric = summaries.reduce((s, x) => s + metric(x), 0);
+      const maxMetric = Math.max(1, ...summaries.map(metric));
+
+      document.getElementById('bars').innerHTML = summaries.map((x) => {
+        const v = metric(x);
+        const pct = Math.max(v > 0 ? 3 : 0, Math.round((v / maxMetric) * 100));
+        const share = totalMetric > 0 ? ((v / totalMetric) * 100).toFixed(1) : '0.0';
+        return `
+          <div class="bar-row">
+            <div class="bar-head">
+              <div><span class="dot" style="background:${x.color}"></span><strong class="mono">${x.tag}</strong> <span style="color:var(--muted)">· ${fmtDate(x.date)}</span></div>
+              <div class="mono"><strong>${v}</strong> <span style="color:var(--muted)">(${share}%)</span></div>
+            </div>
+            <div class="track"><div class="fill" style="width:${pct}%; background:${x.color}"></div></div>
+          </div>`;
+      }).join('');
+
+      const r = 64, circ = 2 * Math.PI * r;
+      let off = 0;
+      const segs = summaries.map((x) => {
+        const ratio = totalMetric > 0 ? metric(x) / totalMetric : 0;
+        const dash = ratio * circ;
+        const el = `<circle cx="90" cy="90" r="${r}" fill="none" stroke="${x.color}" stroke-width="18" stroke-dasharray="${dash} ${circ - dash}" stroke-dashoffset="${-off}" transform="rotate(-90 90 90)" />`;
+        off += dash;
+        return el;
+      }).join('');
+
+      document.getElementById('donut').innerHTML = `
+        <circle cx="90" cy="90" r="${r}" fill="none" stroke="#2E2E33" stroke-width="18" />
+        ${segs}
+        <text x="90" y="86" text-anchor="middle" fill="#F1EFEA" font-size="22" font-weight="700" font-family="ui-monospace,monospace">${totalMetric}</text>
+        <text x="90" y="106" text-anchor="middle" fill="#9E9B94" font-size="11">${includeMeta ? 'totales' : 'instaladores'}</text>`;
+
+      document.getElementById('legend').innerHTML = summaries.map((x) => `
+        <div class="legend-row">
+          <div><span class="dot" style="background:${x.color}"></span><span class="mono">${x.tag}</span></div>
+          <strong class="mono">${metric(x)}</strong>
+        </div>`).join('');
+
+      const rows = [];
+      releases.forEach((rel) => {
+        rel.assets.forEach((a) => {
+          const inst = isInstaller(a.name);
+          if (!includeMeta && !inst) return;
+          rows.push(`
+            <tr>
+              <td class="mono"><strong>${rel.tag_name}</strong></td>
+              <td style="color:var(--muted)">${fmtDate(rel.published_at)}</td>
+              <td class="mono">${a.name}</td>
+              <td><span class="pill ${inst ? 'pill--inst' : 'pill--meta'}">${inst ? 'INSTALLER' : 'META'}</span></td>
+              <td class="num" style="color:var(--muted)">${fmtSize(a.size)}</td>
+              <td class="num"><strong>${a.download_count}</strong></td>
+            </tr>`);
+        });
+      });
+      document.getElementById('tbody').innerHTML = rows.join('');
+    }
+
+    async function loadLive() {
+      const status = document.getElementById('status-line');
+      status.textContent = 'Consultando GitHub Releases API…';
+      try {
+        const [relRes, repoRes] = await Promise.all([
+          fetch(`https://api.github.com/repos/${REPO}/releases`),
+          fetch(`https://api.github.com/repos/${REPO}`)
+        ]);
+        if (!relRes.ok) throw new Error(`GitHub API HTTP ${relRes.status}`);
+        releases = await relRes.json();
+        if (repoRes.ok) {
+          const repo = await repoRes.json();
+          document.getElementById('kpi-community').textContent = `★ ${repo.stargazers_count} · ⑂ ${repo.forks_count}`;
+        }
+        render();
+        status.textContent = `En vivo · ${new Date().toLocaleString('es-ES')} · ${REPO}`;
+      } catch (err) {
+        status.textContent = `Error al consultar GitHub API: ${err.message}`;
+      }
+    }
+
+    function exportCsv() {
+      const lines = ['version,published_at,asset,type,size_bytes,downloads'];
+      releases.forEach((rel) => {
+        rel.assets.forEach((a) => {
+          lines.push(`${rel.tag_name},${rel.published_at},${a.name},${isInstaller(a.name) ? 'installer' : 'meta'},${a.size},${a.download_count}`);
+        });
+      });
+      const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `eqwinmusic-downloads-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    }
+
+    document.getElementById('btn-inst').onclick = () => { includeMeta = false; render(); };
+    document.getElementById('btn-all').onclick = () => { includeMeta = true; render(); };
+    document.getElementById('btn-reload').onclick = loadLive;
+    document.getElementById('btn-csv').onclick = exportCsv;
+
+    loadLive();
+  </script>
+</body>
+</html>
