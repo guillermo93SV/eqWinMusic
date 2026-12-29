@@ -157,7 +157,7 @@ impl Drop for WasapiDeviceWatcher {
 #[cfg(windows)]
 mod win_watcher {
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
+    use std::sync::{mpsc, Arc};
     use std::thread;
     use std::time::Duration;
 
@@ -172,9 +172,14 @@ mod win_watcher {
     use crate::audio::com_guard::ComApartmentGuard;
     use crate::audio::device_watcher::DeviceChangeListener;
 
+    enum DeviceEvent {
+        DevicesChanged,
+        DefaultRenderChanged(String),
+    }
+
     #[implement(IMMNotificationClient)]
     struct ComNotificationClient {
-        listener: Arc<dyn DeviceChangeListener>,
+        tx: mpsc::SyncSender<DeviceEvent>,
     }
 
     impl IMMNotificationClient_Impl for ComNotificationClient_Impl {
@@ -183,20 +188,17 @@ mod win_watcher {
             _pwstrdeviceid: &PCWSTR,
             _dwnewstate: DEVICE_STATE,
         ) -> windows::core::Result<()> {
-            let listener = Arc::clone(&self.listener);
-            thread::spawn(move || listener.on_devices_changed());
+            let _ = self.tx.try_send(DeviceEvent::DevicesChanged);
             Ok(())
         }
 
         fn OnDeviceAdded(&self, _pwstrdeviceid: &PCWSTR) -> windows::core::Result<()> {
-            let listener = Arc::clone(&self.listener);
-            thread::spawn(move || listener.on_devices_changed());
+            let _ = self.tx.try_send(DeviceEvent::DevicesChanged);
             Ok(())
         }
 
         fn OnDeviceRemoved(&self, _pwstrdeviceid: &PCWSTR) -> windows::core::Result<()> {
-            let listener = Arc::clone(&self.listener);
-            thread::spawn(move || listener.on_devices_changed());
+            let _ = self.tx.try_send(DeviceEvent::DevicesChanged);
             Ok(())
         }
 
@@ -208,8 +210,9 @@ mod win_watcher {
         ) -> windows::core::Result<()> {
             if flow == eRender && role == eConsole {
                 let device_id = unsafe { pwstrdefaultdeviceid.to_string().unwrap_or_default() };
-                let listener = Arc::clone(&self.listener);
-                thread::spawn(move || listener.on_default_render_device_changed(&device_id));
+                if !device_id.is_empty() {
+                    let _ = self.tx.try_send(DeviceEvent::DefaultRenderChanged(device_id));
+                }
             }
             Ok(())
         }
@@ -228,13 +231,60 @@ mod win_watcher {
             return;
         };
 
+        let (tx, rx) = mpsc::sync_channel::<DeviceEvent>(64);
+        let dispatch_listener = Arc::clone(&listener);
+        let dispatch_running = Arc::clone(&running);
+
+        // Single debounced dispatcher thread eliminates thread-spawn storms during Bluetooth/USB reconnects.
+        let dispatcher = thread::Builder::new()
+            .name("eqwin-device-dispatcher".to_string())
+            .spawn(move || {
+                while dispatch_running.load(Ordering::Acquire) {
+                    let first = match rx.recv_timeout(Duration::from_millis(250)) {
+                        Ok(ev) => ev,
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    };
+
+                    // Coalesce burst of events arriving within 120 ms (classic USB/Bluetooth reconnect storm)
+                    let mut devices_dirty = matches!(first, DeviceEvent::DevicesChanged);
+                    let mut latest_default = match first {
+                        DeviceEvent::DefaultRenderChanged(id) => Some(id),
+                        DeviceEvent::DevicesChanged => None,
+                    };
+
+                    let deadline = std::time::Instant::now() + Duration::from_millis(120);
+                    while let Some(rem) = deadline.checked_duration_since(std::time::Instant::now())
+                    {
+                        match rx.recv_timeout(rem) {
+                            Ok(DeviceEvent::DevicesChanged) => devices_dirty = true,
+                            Ok(DeviceEvent::DefaultRenderChanged(id)) => {
+                                latest_default = Some(id);
+                            }
+                            Err(mpsc::RecvTimeoutError::Timeout) => break,
+                            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                        }
+                    }
+
+                    if let Some(device_id) = latest_default {
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            dispatch_listener.on_default_render_device_changed(&device_id);
+                        }));
+                    } else if devices_dirty {
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            dispatch_listener.on_devices_changed();
+                        }));
+                    }
+                }
+            });
+
         let enumerator: IMMDeviceEnumerator =
             match unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) } {
                 Ok(enumerator) => enumerator,
                 Err(_) => return,
             };
 
-        let client: IMMNotificationClient = ComNotificationClient { listener }.into();
+        let client: IMMNotificationClient = ComNotificationClient { tx }.into();
         if unsafe { enumerator.RegisterEndpointNotificationCallback(&client) }.is_err() {
             return;
         }
@@ -244,5 +294,9 @@ mod win_watcher {
         }
 
         let _ = unsafe { enumerator.UnregisterEndpointNotificationCallback(&client) };
+        drop(client);
+        if let Ok(handle) = dispatcher {
+            let _ = handle.join();
+        }
     }
 }

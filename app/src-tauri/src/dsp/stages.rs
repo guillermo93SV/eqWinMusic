@@ -46,11 +46,18 @@ impl AudioProcessor for GainStage {
         if !self.enabled || channels == 0 || frames == 0 {
             return;
         }
+        let Some(needed) = frames.checked_mul(channels) else {
+            return;
+        };
+        if interleaved.len() < needed {
+            return;
+        }
         for frame in 0..frames {
             let gain = self.smoother.next() as f32;
             let base = frame * channels;
             for ch in 0..channels {
-                interleaved[base + ch] *= gain;
+                let s = interleaved[base + ch];
+                interleaved[base + ch] = if s.is_finite() { s * gain } else { 0.0 };
             }
         }
     }
@@ -117,12 +124,20 @@ impl AudioProcessor for StereoBalanceStage {
         if !self.enabled || channels < 2 || frames == 0 {
             return;
         }
+        let Some(needed) = frames.checked_mul(channels) else {
+            return;
+        };
+        if interleaved.len() < needed {
+            return;
+        }
         for frame in 0..frames {
             let gl = self.gain_left.next() as f32;
             let gr = self.gain_right.next() as f32;
             let base = frame * channels;
-            interleaved[base] *= gl;
-            interleaved[base + 1] *= gr;
+            let sl = interleaved[base];
+            let sr = interleaved[base + 1];
+            interleaved[base] = if sl.is_finite() { sl * gl } else { 0.0 };
+            interleaved[base + 1] = if sr.is_finite() { sr * gr } else { 0.0 };
         }
     }
 
@@ -211,7 +226,11 @@ impl TransparentBassLimiter {
 
 impl AudioProcessor for TransparentBassLimiter {
     fn prepare(&mut self, sample_rate: f64, _channels: usize) {
-        let sr = sample_rate.max(8_000.0);
+        let sr = if sample_rate.is_finite() {
+            sample_rate.clamp(8_000.0, 384_000.0)
+        } else {
+            48_000.0
+        };
         // Fast 1.0 ms attack and musical 85.0 ms release for punchy low-end control
         self.attack_coeff = (1.0 - (-1.0 / (0.001 * sr)).exp()).clamp(1e-5, 1.0);
         self.release_coeff = (1.0 - (-1.0 / (0.085 * sr)).exp()).clamp(1e-6, 1.0);
@@ -226,6 +245,12 @@ impl AudioProcessor for TransparentBassLimiter {
         if channels == 0 || frames == 0 {
             return;
         }
+        let Some(needed) = frames.checked_mul(channels) else {
+            return;
+        };
+        if interleaved.len() < needed {
+            return;
+        }
         if !self.enabled {
             self.current_gain_reduction_db = 0.0;
             return;
@@ -236,11 +261,16 @@ impl AudioProcessor for TransparentBassLimiter {
         for frame in 0..frames {
             let base = frame * channels;
 
-            // Linked multi-channel peak detection preserves stereo image
+            // Linked multi-channel peak detection preserves stereo image (capped to prevent
+            // multi-second envelope lockup if a runaway transient hits standalone limiter)
             let mut frame_peak = 0.0_f64;
             for ch in 0..channels {
                 let s = interleaved[base + ch];
-                let safe = if s.is_finite() { s as f64 } else { 0.0 };
+                let safe = if s.is_finite() {
+                    (s as f64).clamp(-32.0, 32.0)
+                } else {
+                    0.0
+                };
                 let abs = safe.abs();
                 if abs > frame_peak {
                     frame_peak = abs;
@@ -278,12 +308,9 @@ impl AudioProcessor for TransparentBassLimiter {
                 let safe = if raw.is_finite() { raw as f64 } else { 0.0 };
                 let scaled = safe * linear_gain;
 
-                // Smooth tanh transient safety guard guarantees output strictly below ceiling
-                let limited = if scaled.abs() > self.ceiling_lin {
-                    self.ceiling_lin * (scaled / self.ceiling_lin).tanh()
-                } else {
-                    scaled
-                };
+                // C1-continuous soft-knee safety guard (matching value and slope=1.0 at knee,
+                // asymptotic to ceiling_lin) guarantees zero click/pop discontinuities on hot transients.
+                let limited = soft_limit_c1(scaled, self.ceiling_lin);
 
                 interleaved[base + ch] = limited as f32;
             }
@@ -316,4 +343,21 @@ impl AudioProcessor for TransparentBassLimiter {
 #[inline]
 fn db_to_linear(db: f64) -> f64 {
     10.0_f64.powf(db / 20.0)
+}
+
+/// C1-continuous soft-knee safety limiter: linear up to 80% of ceiling, smooth tanh knee
+/// with matching value and unit derivative approaching `ceiling` asymptotically (zero clicks/pops).
+#[inline]
+fn soft_limit_c1(x: f64, ceiling: f64) -> f64 {
+    if !x.is_finite() || !ceiling.is_finite() || ceiling <= 1e-6 {
+        return 0.0;
+    }
+    let abs_x = x.abs();
+    let knee = ceiling * 0.80;
+    if abs_x <= knee {
+        return x;
+    }
+    let headroom = (ceiling - knee).max(1e-6);
+    let limited = knee + headroom * ((abs_x - knee) / headroom).tanh();
+    x.signum() * limited
 }

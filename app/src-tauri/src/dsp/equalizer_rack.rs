@@ -106,7 +106,13 @@ impl ParametricEqBand {
             return;
         }
         let ch_count = channels.min(MAX_DSP_CHANNELS);
-        if ch_count == 0 {
+        if ch_count == 0 || frames == 0 {
+            return;
+        }
+        let Some(needed) = frames.checked_mul(channels) else {
+            return;
+        };
+        if interleaved.len() < needed {
             return;
         }
 

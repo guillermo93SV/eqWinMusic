@@ -255,7 +255,7 @@ fn time_constant_coeff(tau_secs: f64, sample_rate: f64) -> f64 {
 #[inline]
 fn sanitize_f64(value: f32) -> f64 {
     if value.is_finite() {
-        value as f64
+        (value as f64).clamp(-16.0, 16.0)
     } else {
         0.0
     }

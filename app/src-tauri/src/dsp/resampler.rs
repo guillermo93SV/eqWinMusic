@@ -48,8 +48,8 @@ impl CubicHermiteResampler {
 
     /// Reconfigures source rate, destination rate, and channel count, resetting filter history.
     pub fn configure(&mut self, in_rate: u32, out_rate: u32, channels: usize) {
-        self.in_rate = in_rate.max(MIN_SAMPLE_RATE_HZ);
-        self.out_rate = out_rate.max(MIN_SAMPLE_RATE_HZ);
+        self.in_rate = in_rate.clamp(MIN_SAMPLE_RATE_HZ, 384_000);
+        self.out_rate = out_rate.clamp(MIN_SAMPLE_RATE_HZ, 384_000);
         self.channels = channels.clamp(1, MAX_DSP_CHANNELS);
         self.step = self.in_rate as f64 / self.out_rate as f64;
         self.reset();
@@ -84,7 +84,11 @@ impl CubicHermiteResampler {
         }
 
         if self.in_rate == self.out_rate {
-            output.extend_from_slice(&input[..needed_samples]);
+            output.extend(
+                input[..needed_samples]
+                    .iter()
+                    .map(|&s| if s.is_finite() { s } else { 0.0 }),
+            );
             return in_frames;
         }
 
@@ -120,7 +124,10 @@ impl CubicHermiteResampler {
     #[inline]
     fn prime_history(&mut self, first_frame: &[f32], ch: usize) {
         for slot in &mut self.history {
-            slot[..ch].copy_from_slice(first_frame);
+            for c in 0..ch {
+                let s = first_frame[c];
+                slot[c] = if s.is_finite() { s } else { 0.0 };
+            }
         }
         self.write_pos = 0;
         self.initialized = true;
@@ -128,7 +135,10 @@ impl CubicHermiteResampler {
 
     #[inline]
     fn push_frame(&mut self, frame: &[f32], ch: usize) {
-        self.history[self.write_pos][..ch].copy_from_slice(frame);
+        for c in 0..ch {
+            let s = frame[c];
+            self.history[self.write_pos][c] = if s.is_finite() { s } else { 0.0 };
+        }
         self.write_pos = (self.write_pos + 1) & HISTORY_MASK;
     }
 

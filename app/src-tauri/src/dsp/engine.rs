@@ -52,16 +52,22 @@ impl RealtimeDspEngine {
 
     /// Pre-allocates scratch memory and prepares every stage for the stream format.
     pub fn prepare(&mut self, sample_rate: f64, channels: usize, max_frames: usize) {
-        self.input_leveler.prepare(sample_rate, channels);
-        self.gain_stage.prepare(sample_rate, channels);
-        self.epicenter.prepare(sample_rate, channels);
-        self.eq_rack.prepare(sample_rate, channels);
-        self.auto_loudness.prepare(sample_rate, channels);
-        self.stereo_stage.prepare(sample_rate, channels);
-        self.balance_stage.prepare(sample_rate, channels);
-        self.limiter.prepare(sample_rate, channels);
-        self.wet_mix.configure(sample_rate, 8.0);
-        let scratch_len = max_frames.max(1024) * channels.max(1);
+        let safe_sr = if sample_rate.is_finite() {
+            sample_rate.clamp(8_000.0, 384_000.0)
+        } else {
+            48_000.0
+        };
+        let safe_ch = channels.clamp(1, 8);
+        self.input_leveler.prepare(safe_sr, safe_ch);
+        self.gain_stage.prepare(safe_sr, safe_ch);
+        self.epicenter.prepare(safe_sr, safe_ch);
+        self.eq_rack.prepare(safe_sr, safe_ch);
+        self.auto_loudness.prepare(safe_sr, safe_ch);
+        self.stereo_stage.prepare(safe_sr, safe_ch);
+        self.balance_stage.prepare(safe_sr, safe_ch);
+        self.limiter.prepare(safe_sr, safe_ch);
+        self.wet_mix.configure(safe_sr, 8.0);
+        let scratch_len = max_frames.clamp(1024, 65_536).saturating_mul(safe_ch);
         self.raw_dry_scratch.resize(scratch_len, 0.0);
     }
 
@@ -105,9 +111,23 @@ impl RealtimeDspEngine {
         if frames == 0 || channels == 0 {
             return;
         }
-        let sample_count = frames * channels;
+        let Some(sample_count) = frames.checked_mul(channels) else {
+            return;
+        };
         if interleaved.len() < sample_count {
             return;
+        }
+
+        // Sanitize incoming samples before any stage (protects envelopes & IIR filters from
+        // corrupt NaN/Inf/driver-garbage spikes that could otherwise duck audio for seconds)
+        for sample in &mut interleaved[..sample_count] {
+            if !sample.is_finite() {
+                *sample = 0.0;
+            } else if *sample > 16.0 {
+                *sample = 16.0;
+            } else if *sample < -16.0 {
+                *sample = -16.0;
+            }
         }
 
         // Fast bypass path once crossfade has fully settled at dry
@@ -158,6 +178,18 @@ impl RealtimeDspEngine {
                 }
             }
         }
+
+        // Final acoustic safety rail: guarantee finite output and prevent runaway speaker blasts
+        // even when the Master Limiter is disabled.
+        for sample in &mut interleaved[..sample_count] {
+            if !sample.is_finite() {
+                *sample = 0.0;
+            } else if *sample > 4.0 {
+                *sample = 4.0;
+            } else if *sample < -4.0 {
+                *sample = -4.0;
+            }
+        }
     }
 
     /// Returns the limiter's current gain reduction in positive dB.
@@ -190,7 +222,7 @@ mod tests {
         AutoLoudnessDto, ChannelMask, EpicenterDto, EqBandDto, EqMode, FilterType,
         InputLevelerDto, StereoStageDto,
     };
-    use crate::dsp::resampler::LinearResampler;
+    use crate::dsp::resampler::{CubicHermiteResampler, LinearResampler};
 
     fn generate_stereo_sine(freq_hz: f32, sample_rate: f32, frames: usize, amp: f32) -> Vec<f32> {
         let mut buf = Vec::with_capacity(frames * 2);
@@ -322,5 +354,264 @@ mod tests {
         );
         assert_eq!(out_down.len(), frames_down * 2);
         assert!(out_down.iter().all(|s| s.is_finite() && s.abs() <= 0.51));
+    }
+
+    fn build_full_maxed_rack_state() -> DspStateDto {
+        use crate::domain::models::LevelerSpeed;
+        DspStateDto {
+            bypass: false,
+            preamp_db: 12.0,
+            balance: 0.15,
+            limiter_enabled: true,
+            limiter_ceiling_db: -0.3,
+            mode: EqMode::Expert,
+            active_preset_id: None,
+            bands: (0..32)
+                .map(|i| EqBandDto {
+                    id: format!("b{i}"),
+                    filter_type: match i % 4 {
+                        0 => FilterType::Peaking,
+                        1 => FilterType::LowShelf,
+                        2 => FilterType::HighShelf,
+                        _ => FilterType::Peaking,
+                    },
+                    frequency_hz: 20.0 * (1.23_f32.powi(i as i32)).min(19_500.0),
+                    gain_db: if i % 2 == 0 { 10.0 } else { -6.0 },
+                    q_factor: 1.41,
+                    channel_mask: ChannelMask::Both,
+                    enabled: true,
+                })
+                .collect(),
+            epicenter: EpicenterDto {
+                enabled: true,
+                intensity: 100.0,
+                sweep_hz: 48.0,
+                wide: 1.5,
+                pfm_subsonic_hz: 26.0,
+                leveler_enabled: true,
+                output_ceiling_db: -1.0,
+            },
+            input_leveler: InputLevelerDto {
+                enabled: true,
+                target_dbfs: -12.0,
+                max_boost_db: 12.0,
+                speed: LevelerSpeed::Fast,
+            },
+            auto_loudness: AutoLoudnessDto {
+                enabled: true,
+                strength: 1.0,
+            },
+            stereo_stage: StereoStageDto {
+                enabled: true,
+                width: 1.45,
+                mono_bass_hz: 120.0,
+                crossfeed: 0.55,
+            },
+        }
+    }
+
+    #[test]
+    fn master_limiter_c1_soft_knee_is_completely_click_and_pop_free_across_ceiling() {
+        let sr = 48_000.0;
+        let frames = 4800;
+        let mut engine = RealtimeDspEngine::new();
+        engine.prepare(sr, 2, frames);
+
+        let mut state = DspStateDto::default();
+        state.preamp_db = 14.0;
+        state.limiter_enabled = true;
+        state.limiter_ceiling_db = -0.3;
+        engine.apply_state(&state);
+
+        // Smooth amplitude ramp crossing directly through the limiter knee and ceiling
+        let mut buf = Vec::with_capacity(frames * 2);
+        for n in 0..frames {
+            let env = (n as f32 / frames as f32) * 1.2;
+            let s = env * (2.0 * PI * 60.0 * n as f32 / sr as f32).sin();
+            buf.push(s);
+            buf.push(s);
+        }
+        engine.process_block(&mut buf, frames, 2);
+
+        let ceiling_lin = 10.0_f32.powf(-0.2 / 20.0);
+        let mut max_step = 0.0f32;
+        for f in 1..frames {
+            let prev = buf[(f - 1) * 2];
+            let curr = buf[f * 2];
+            assert!(curr.is_finite(), "Non-finite sample at frame {f}");
+            assert!(
+                curr.abs() <= ceiling_lin,
+                "Limiter exceeded ceiling at frame {f}: {curr}"
+            );
+            max_step = max_step.max((curr - prev).abs());
+        }
+        // A 60 Hz sine at 48 kHz has max slope ~2*pi*60/48000 = 0.00785/sample;
+        // a discontinuous tanh branch used to cause a 0.24 step jump!
+        assert!(
+            max_step < 0.05,
+            "Detected audible click/pop discontinuity in Master Limiter: max_step={max_step:.4}"
+        );
+    }
+
+    #[test]
+    fn torture_extreme_sample_rates_channel_layouts_and_block_sizes() {
+        let rates = [0.0, f64::NAN, f64::INFINITY, 8_000.0, 22_050.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0, 384_000.0];
+        let channels_list = [0usize, 1, 2, 4, 6, 8];
+        let block_sizes = [0usize, 1, 7, 128, 4096];
+        let maxed = build_full_maxed_rack_state();
+
+        for &sr in &rates {
+            for &ch in &channels_list {
+                let mut engine = RealtimeDspEngine::new();
+                engine.prepare(sr, ch, 1024);
+                engine.apply_state(&maxed);
+                engine.update_master_volume(0.15);
+
+                for &frames in &block_sizes {
+                    let len = frames.saturating_mul(ch);
+                    let mut buf: Vec<f32> = (0..len)
+                        .map(|i| 0.6 * ((i as f32) * 0.031).sin())
+                        .collect();
+                    engine.process_block(&mut buf, frames, ch);
+                    assert!(
+                        buf.iter().all(|s| s.is_finite() && s.abs() <= 4.0),
+                        "Invalid output for sr={sr}, ch={ch}, frames={frames}"
+                    );
+                }
+
+                // Short/truncated buffer must safely no-op without panicking
+                let mut short_buf = vec![0.25f32; 3];
+                engine.process_block(&mut short_buf, 128, ch.max(1));
+            }
+        }
+    }
+
+    #[test]
+    fn torture_poisoned_nan_inf_subnormal_and_huge_spikes_recover_cleanly() {
+        let sr = 48_000.0;
+        let frames = 1024;
+        for limiter_enabled in [true, false] {
+            let mut engine = RealtimeDspEngine::new();
+            engine.prepare(sr, 2, frames);
+            let mut state = build_full_maxed_rack_state();
+            state.limiter_enabled = limiter_enabled;
+            engine.apply_state(&state);
+
+            // Feed poisoned audio through resampler first, then through the full 9-stage DSP chain
+            let mut resampler = CubicHermiteResampler::new(44_100, 48_000, 2);
+            let mut poisoned = vec![0.0f32; frames * 2];
+            for i in 0..poisoned.len() {
+                poisoned[i] = match i % 7 {
+                    0 => f32::NAN,
+                    1 => f32::INFINITY,
+                    2 => f32::NEG_INFINITY,
+                    3 => 1e-42,
+                    4 => 1e15,
+                    5 => -1e15,
+                    _ => 0.4,
+                };
+            }
+            let mut resampled = Vec::with_capacity(frames * 3);
+            let out_frames = resampler.process(&poisoned, frames, &mut resampled);
+            assert!(resampled.iter().all(|s| s.is_finite()), "Resampler leaked NaN/Inf");
+
+            engine.process_block(&mut resampled, out_frames, 2);
+            assert!(
+                resampled.iter().all(|s| s.is_finite() && s.abs() <= 4.0),
+                "DSP emitted non-finite or runaway sample (limiter_enabled={limiter_enabled})"
+            );
+
+            // Feed normal clean 440 Hz sine and prove filters self-healed back to valid audio
+            let mut recovery = generate_stereo_sine(440.0, sr as f32, 2400, 0.35);
+            engine.process_block(&mut recovery, 2400, 2);
+            assert!(recovery.iter().all(|s| s.is_finite() && s.abs() <= 4.0));
+            let recovered_rms = rms(&recovery[2400..]);
+            assert!(
+                recovered_rms > 0.01,
+                "Engine failed to recover clean audio after NaN/Inf shock: rms={recovered_rms}"
+            );
+        }
+    }
+
+    #[test]
+    fn chaos_fuzz_1000_blocks_rapid_live_parameter_mutations_zero_crashes() {
+        use crate::domain::models::LevelerSpeed;
+
+        let sr = 48_000.0;
+        let frames = 256;
+        let mut engine = RealtimeDspEngine::new();
+        engine.prepare(sr, 2, frames);
+
+        // Deterministic xorshift64 PRNG (zero external crate dependency)
+        let mut seed: u64 = 0x5EED_C0DE_CAFE_BABE;
+        let mut next_u32 = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed & 0xFFFF_FFFF) as u32
+        };
+
+        let mut base_state = build_full_maxed_rack_state();
+        for block in 0..1000u32 {
+            let r = next_u32();
+            base_state.bypass = (r & 15) == 0;
+            base_state.preamp_db = if (r & 31) == 1 {
+                f32::NAN
+            } else {
+                ((r % 48) as f32) - 24.0
+            };
+            base_state.balance = ((r % 201) as f32 - 100.0) / 100.0;
+            base_state.limiter_enabled = (r & 3) != 0;
+            base_state.limiter_ceiling_db = -((r % 120) as f32) / 10.0;
+            base_state.epicenter.enabled = (r & 2) != 0;
+            base_state.epicenter.intensity = (r % 120) as f32;
+            base_state.epicenter.sweep_hz = 25.0 + (r % 80) as f32;
+            base_state.epicenter.pfm_subsonic_hz = 15.0 + (r % 55) as f32;
+            base_state.input_leveler.enabled = (r & 4) != 0;
+            base_state.input_leveler.speed = match r % 3 {
+                0 => LevelerSpeed::Gentle,
+                1 => LevelerSpeed::Normal,
+                _ => LevelerSpeed::Fast,
+            };
+            base_state.auto_loudness.enabled = (r & 8) != 0;
+            base_state.auto_loudness.strength = ((r % 120) as f32) / 100.0;
+            base_state.stereo_stage.enabled = (r & 16) != 0;
+            base_state.stereo_stage.width = ((r % 160) as f32) / 100.0;
+            base_state.stereo_stage.mono_bass_hz = if (r & 32) != 0 {
+                40.0 + (r % 160) as f32
+            } else {
+                0.0
+            };
+            if let Some(band) = base_state.bands.get_mut((r as usize) % 32) {
+                band.gain_db = ((r % 48) as f32) - 24.0;
+                band.frequency_hz = 15.0 + (r % 22_000) as f32;
+                band.q_factor = 0.05 + ((r % 150) as f32) / 10.0;
+                band.enabled = (r & 64) != 0;
+            }
+
+            engine.apply_state(&base_state);
+            engine.update_master_volume(if (r & 127) == 0 {
+                f32::NAN
+            } else {
+                (r % 101) as f32 / 100.0
+            });
+
+            let mut audio = generate_stereo_sine(
+                45.0 + (block % 400) as f32,
+                sr as f32,
+                frames,
+                0.7,
+            );
+            engine.process_block(&mut audio, frames, 2);
+
+            assert!(
+                audio.iter().all(|s| s.is_finite() && s.abs() <= 4.0),
+                "Chaos fuzz failed on block {block}"
+            );
+            assert!(engine.limiter_gain_reduction_db().is_finite());
+            assert!(engine.epicenter_gain_reduction_db().is_finite());
+            assert!(engine.input_rms_dbfs().is_finite());
+            assert!(engine.input_leveler_gain_db().is_finite());
+        }
     }
 }

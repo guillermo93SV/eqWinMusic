@@ -145,51 +145,53 @@ impl VolumeSyncService {
                 let mut last_synced: Option<MasterVolumeDto> = None;
 
                 while running.load(Ordering::Acquire) {
-                    let status = passthrough.status();
-                    let next_render_id = if status.active {
-                        status.render_device_id
-                    } else {
-                        None
-                    };
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let status = passthrough.status();
+                        let next_render_id = if status.active {
+                            status.render_device_id
+                        } else {
+                            None
+                        };
 
-                    if let Some(render_id) = next_render_id {
-                        if active_render_id.as_deref() != Some(render_id.as_str()) {
-                            // Initial attach: align CABLE Input to current physical speaker level so volume never jumps.
-                            if let Ok(phys) = volume.get_device_volume(&render_id) {
-                                let _ = volume.set_master_volume(phys.level);
-                                let _ = volume.set_master_mute(phys.muted);
-                                passthrough.update_master_volume(phys.level);
-                                last_synced = Some(phys);
-                                let _ = app_handle.emit(MASTER_VOLUME_CHANGED_EVENT, phys);
-                            }
-                            active_render_id = Some(render_id);
-                        } else if let (Ok(virt), Ok(phys)) = (
-                            volume.get_master_volume(),
-                            volume.get_device_volume(&render_id),
-                        ) {
-                            let baseline = last_synced.unwrap_or(phys);
-                            match decide_sync_action(baseline, virt, phys) {
-                                VolumeSyncAction::ApplyToPhysical(target) => {
-                                    let _ = volume.set_device_volume(&render_id, target.level);
-                                    let _ = volume.set_device_mute(&render_id, target.muted);
-                                    passthrough.update_master_volume(target.level);
-                                    last_synced = Some(target);
-                                    let _ = app_handle.emit(MASTER_VOLUME_CHANGED_EVENT, target);
+                        if let Some(render_id) = next_render_id {
+                            if active_render_id.as_deref() != Some(render_id.as_str()) {
+                                // Initial attach: align CABLE Input to current physical speaker level so volume never jumps.
+                                if let Ok(phys) = volume.get_device_volume(&render_id) {
+                                    let _ = volume.set_master_volume(phys.level);
+                                    let _ = volume.set_master_mute(phys.muted);
+                                    passthrough.update_master_volume(phys.level);
+                                    last_synced = Some(phys);
+                                    let _ = app_handle.emit(MASTER_VOLUME_CHANGED_EVENT, phys);
                                 }
-                                VolumeSyncAction::ApplyToVirtual(target) => {
-                                    let _ = volume.set_master_volume(target.level);
-                                    let _ = volume.set_master_mute(target.muted);
-                                    passthrough.update_master_volume(target.level);
-                                    last_synced = Some(target);
-                                    let _ = app_handle.emit(MASTER_VOLUME_CHANGED_EVENT, target);
+                                active_render_id = Some(render_id);
+                            } else if let (Ok(virt), Ok(phys)) = (
+                                volume.get_master_volume(),
+                                volume.get_device_volume(&render_id),
+                            ) {
+                                let baseline = last_synced.unwrap_or(phys);
+                                match decide_sync_action(baseline, virt, phys) {
+                                    VolumeSyncAction::ApplyToPhysical(target) => {
+                                        let _ = volume.set_device_volume(&render_id, target.level);
+                                        let _ = volume.set_device_mute(&render_id, target.muted);
+                                        passthrough.update_master_volume(target.level);
+                                        last_synced = Some(target);
+                                        let _ = app_handle.emit(MASTER_VOLUME_CHANGED_EVENT, target);
+                                    }
+                                    VolumeSyncAction::ApplyToVirtual(target) => {
+                                        let _ = volume.set_master_volume(target.level);
+                                        let _ = volume.set_master_mute(target.muted);
+                                        passthrough.update_master_volume(target.level);
+                                        last_synced = Some(target);
+                                        let _ = app_handle.emit(MASTER_VOLUME_CHANGED_EVENT, target);
+                                    }
+                                    VolumeSyncAction::None => {}
                                 }
-                                VolumeSyncAction::None => {}
                             }
+                        } else {
+                            active_render_id = None;
+                            last_synced = None;
                         }
-                    } else {
-                        active_render_id = None;
-                        last_synced = None;
-                    }
+                    }));
 
                     thread::sleep(SYNC_POLL_INTERVAL);
                 }

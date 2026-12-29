@@ -128,6 +128,14 @@ pub fn run() {
     let session_store_for_setup = Arc::clone(&services.session_store);
     let preferred_render_for_setup = services.preferred_render_device_id.clone();
 
+    let passthrough_for_panic = Arc::clone(&services.passthrough_engine);
+    let default_panic_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic_info| {
+        // Guaranteed acoustic safety: restore physical speakers even on an unhandled process panic.
+        passthrough_for_panic.restore_physical_speakers_emergency();
+        default_panic_hook(panic_info);
+    }));
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // If the user launches eqWinMusic a second time (Start Menu, shortcut, installer),

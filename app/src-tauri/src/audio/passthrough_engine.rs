@@ -404,6 +404,24 @@ impl WasapiPassthroughEngine {
         self.start(current_capture_id, Some(target.id))
     }
 
+    /// Emergency non-blocking restoration invoked from the process panic hook so a catastrophic
+    /// crash can never leave Windows default playback stranded on the virtual cable.
+    pub fn restore_physical_speakers_emergency(&self) {
+        if let Ok(worker_guard) = self.worker.try_lock() {
+            if let Some(worker) = worker_guard.as_ref() {
+                worker.running.store(false, Ordering::Release);
+            }
+        }
+        let phys_id = self
+            .last_physical_render_id
+            .try_read()
+            .ok()
+            .and_then(|guard| guard.clone());
+        if let Some(id) = phys_id {
+            let _ = self.endpoint_policy.set_default_playback_device(&id);
+        }
+    }
+
     /// Stops the real-time pass-through worker cleanly AND restores the last active physical
     /// speaker/headphone endpoint as Windows default (`eConsole` + `eMultimedia`).
     pub fn stop(&self) -> EngineStatusDto {
@@ -620,9 +638,22 @@ mod win_passthrough {
     const BACKOFF_SCHEDULE_MS: [u64; 4] = [250, 500, 1_000, 2_000];
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum SampleFormat {
+    pub(super) enum SampleFormat {
         Float32,
         Pcm16,
+        Pcm24,
+        Pcm32,
+    }
+
+    impl SampleFormat {
+        #[inline]
+        pub(super) const fn bytes_per_sample(self) -> usize {
+            match self {
+                Self::Float32 | Self::Pcm32 => 4,
+                Self::Pcm24 => 3,
+                Self::Pcm16 => 2,
+            }
+        }
     }
 
     struct StreamFormat {
@@ -744,22 +775,30 @@ mod win_passthrough {
                 }
             };
 
-            let stream_err = run_streaming_loop(
-                &streams,
-                &running,
-                &desired_dsp_state,
-                &dsp_state_version,
-                &master_volume_bits,
-                low_latency,
-                &limiter_gr_bits,
-                &epicenter_gr_bits,
-                &input_rms_dbfs_bits,
-                &input_leveler_gain_bits,
-                &idle_standby_flag,
-                &status_ref,
-                &emitter_ref,
-                &spectrum_service,
-            );
+            let stream_err = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_streaming_loop(
+                    &streams,
+                    &running,
+                    &desired_dsp_state,
+                    &dsp_state_version,
+                    &master_volume_bits,
+                    low_latency,
+                    &limiter_gr_bits,
+                    &epicenter_gr_bits,
+                    &input_rms_dbfs_bits,
+                    &input_leveler_gain_bits,
+                    &idle_standby_flag,
+                    &status_ref,
+                    &emitter_ref,
+                    &spectrum_service,
+                )
+            })) {
+                Ok(res) => res,
+                Err(_) => Err(EqWinError::AudioBackend(
+                    "Recovered from unexpected panic in real-time audio loop; restarting stream"
+                        .to_string(),
+                )),
+            };
 
             drop(streams);
 
@@ -808,9 +847,10 @@ mod win_passthrough {
         let capture_sr = streams.capture_fmt.sample_rate;
         let render_sr = streams.render_fmt.sample_rate;
         let render_ch = streams.render_fmt.channels;
+        let max_block_frames = ((capture_sr.max(render_sr) as usize) / 10).clamp(4096, 38_400);
 
         let mut dsp_engine = RealtimeDspEngine::new();
-        dsp_engine.prepare(render_sr as f64, render_ch, 4096);
+        dsp_engine.prepare(render_sr as f64, render_ch, max_block_frames);
 
         let mut local_version = 0u64;
         if let Ok(state) = desired_dsp_state.read() {
@@ -829,9 +869,9 @@ mod win_passthrough {
         let wake_prefill_ms: usize = if low_latency { 6 } else { 15 };
 
         // Pre-allocated reusable buffers (zero heap allocations inside audio hot loop)
-        let mut captured_interleaved = Vec::<f32>::with_capacity(4096 * render_ch);
-        let mut resampled_interleaved = Vec::<f32>::with_capacity(4096 * render_ch);
-        let mut mono_telemetry = Vec::<f32>::with_capacity(4096);
+        let mut captured_interleaved = Vec::<f32>::with_capacity(max_block_frames * render_ch);
+        let mut resampled_interleaved = Vec::<f32>::with_capacity(max_block_frames * render_ch);
+        let mut mono_telemetry = Vec::<f32>::with_capacity(max_block_frames);
         let idle_tick_frames = ((capture_sr as usize * poll_sleep_ms as usize) / 1000).clamp(1, 256);
         let silent_tick_buf = vec![0.0f32; idle_tick_frames * render_ch];
 
@@ -861,6 +901,7 @@ mod win_passthrough {
                 &streams.capture_reader,
                 &streams.capture_fmt,
                 render_ch,
+                max_block_frames,
                 &mut captured_interleaved,
             )?;
 
@@ -1161,18 +1202,23 @@ mod win_passthrough {
         let cap_fmt_ptr = unsafe { capture_client.GetMixFormat() }.map_err(|err| {
             EqWinError::AudioBackend(format!("Capture GetMixFormat failed: {err}"))
         })?;
-        let capture_fmt = parse_stream_format(cap_fmt_ptr);
-        let cap_init = unsafe {
-            capture_client.Initialize(
-                AUDCLNT_SHAREMODE_SHARED,
-                0,
-                capture_buffer_hns,
-                0,
-                cap_fmt_ptr,
-                None,
-            )
+        let capture_fmt_res = parse_stream_format(cap_fmt_ptr);
+        let cap_init = if capture_fmt_res.is_ok() {
+            unsafe {
+                capture_client.Initialize(
+                    AUDCLNT_SHAREMODE_SHARED,
+                    0,
+                    capture_buffer_hns,
+                    0,
+                    cap_fmt_ptr,
+                    None,
+                )
+            }
+        } else {
+            Ok(())
         };
         unsafe { CoTaskMemFree(Some(cap_fmt_ptr as *const c_void)) };
+        let capture_fmt = capture_fmt_res?;
         cap_init.map_err(|err| {
             EqWinError::AudioBackend(format!("Capture Initialize failed: {err}"))
         })?;
@@ -1180,18 +1226,23 @@ mod win_passthrough {
         let ren_fmt_ptr = unsafe { render_client.GetMixFormat() }.map_err(|err| {
             EqWinError::AudioBackend(format!("Render GetMixFormat failed: {err}"))
         })?;
-        let render_fmt = parse_stream_format(ren_fmt_ptr);
-        let ren_init = unsafe {
-            render_client.Initialize(
-                AUDCLNT_SHAREMODE_SHARED,
-                0,
-                render_buffer_hns,
-                0,
-                ren_fmt_ptr,
-                None,
-            )
+        let render_fmt_res = parse_stream_format(ren_fmt_ptr);
+        let ren_init = if render_fmt_res.is_ok() {
+            unsafe {
+                render_client.Initialize(
+                    AUDCLNT_SHAREMODE_SHARED,
+                    0,
+                    render_buffer_hns,
+                    0,
+                    ren_fmt_ptr,
+                    None,
+                )
+            }
+        } else {
+            Ok(())
         };
         unsafe { CoTaskMemFree(Some(ren_fmt_ptr as *const c_void)) };
+        let render_fmt = render_fmt_res?;
         ren_init.map_err(|err| {
             EqWinError::AudioBackend(format!("Render Initialize failed: {err}"))
         })?;
@@ -1251,10 +1302,7 @@ mod win_passthrough {
             return;
         }
         if let Ok(ptr) = unsafe { render_writer.GetBuffer(prefill as u32) } {
-            let bytes_per_sample = match render_fmt.encoding {
-                SampleFormat::Float32 => 4,
-                SampleFormat::Pcm16 => 2,
-            };
+            let bytes_per_sample = render_fmt.encoding.bytes_per_sample();
             unsafe {
                 std::ptr::write_bytes(ptr, 0, prefill * render_fmt.channels * bytes_per_sample);
                 let _ = render_writer.ReleaseBuffer(prefill as u32, 0);
@@ -1266,6 +1314,7 @@ mod win_passthrough {
         reader: &IAudioCaptureClient,
         cap_fmt: &StreamFormat,
         target_channels: usize,
+        max_frames_per_drain: usize,
         out_interleaved: &mut Vec<f32>,
     ) -> EqWinResult<usize> {
         let mut total_frames = 0usize;
@@ -1287,12 +1336,16 @@ mod win_passthrough {
             let count = frames as usize;
             let is_silent = (flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32)) != 0;
 
-            if total_frames + count <= 4096 {
+            if count > 0 && total_frames.saturating_add(count) <= max_frames_per_drain {
                 if is_silent || data_ptr.is_null() {
                     out_interleaved.resize(out_interleaved.len() + count * target_channels, 0.0);
                 } else {
-                    decode_capture_to_f32(
-                        data_ptr,
+                    let byte_len = count
+                        .saturating_mul(cap_fmt.channels)
+                        .saturating_mul(cap_fmt.encoding.bytes_per_sample());
+                    let raw_bytes = unsafe { std::slice::from_raw_parts(data_ptr, byte_len) };
+                    decode_capture_bytes_to_f32(
+                        raw_bytes,
                         count,
                         cap_fmt.channels,
                         cap_fmt.encoding,
@@ -1320,24 +1373,39 @@ mod win_passthrough {
         interleaved: &[f32],
         frames: usize,
     ) -> EqWinResult<()> {
+        let ch = ren_fmt.channels;
+        if ch == 0 || frames == 0 {
+            return Ok(());
+        }
+        let safe_frames = frames.min(interleaved.len() / ch);
+        if safe_frames == 0 {
+            return Ok(());
+        }
+
         let padding = unsafe { render_client.GetCurrentPadding() }.map_err(|err| {
             EqWinError::AudioBackend(format!("Render GetCurrentPadding failed: {err}"))
         })? as usize;
 
         let available = buffer_frames.saturating_sub(padding);
-        if available == 0 || frames == 0 {
+        if available == 0 {
             return Ok(());
         }
 
         let (start_frame, frames_to_write) = if padding > max_padding_frames {
-            let trim = (padding - max_padding_frames).min(frames.saturating_sub(1));
-            let remaining = frames - trim;
+            let trim = (padding - max_padding_frames).min(safe_frames.saturating_sub(1));
+            let remaining = safe_frames - trim;
             (trim, remaining.min(available))
         } else {
-            (0, frames.min(available))
+            (0, safe_frames.min(available))
         };
 
         if frames_to_write == 0 {
+            return Ok(());
+        }
+
+        let start_idx = start_frame.saturating_mul(ch);
+        let end_idx = start_frame.saturating_add(frames_to_write).saturating_mul(ch);
+        if end_idx > interleaved.len() {
             return Ok(());
         }
 
@@ -1345,53 +1413,70 @@ mod win_passthrough {
             EqWinError::AudioBackend(format!("Render GetBuffer failed: {err}"))
         })?;
 
-        let ch = ren_fmt.channels;
-        let src_slice = &interleaved[start_frame * ch..(start_frame + frames_to_write) * ch];
-        encode_f32_to_render(src_slice, dst_ptr, ren_fmt.encoding);
+        let src_slice = &interleaved[start_idx..end_idx];
+        let dst_byte_len = src_slice.len().saturating_mul(ren_fmt.encoding.bytes_per_sample());
+        let dst_bytes = unsafe { std::slice::from_raw_parts_mut(dst_ptr, dst_byte_len) };
+        encode_f32_to_render_bytes(src_slice, dst_bytes, ren_fmt.encoding);
 
         unsafe { render_writer.ReleaseBuffer(frames_to_write as u32, 0) }.map_err(|err| {
             EqWinError::AudioBackend(format!("Render ReleaseBuffer failed: {err}"))
         })
     }
 
-    fn decode_capture_to_f32(
-        src_ptr: *const u8,
+    pub(super) fn decode_capture_bytes_to_f32(
+        src_bytes: &[u8],
         frames: usize,
         src_ch: usize,
         encoding: SampleFormat,
         dst_ch: usize,
         out: &mut Vec<f32>,
     ) {
-        match encoding {
-            SampleFormat::Float32 => {
-                let samples =
-                    unsafe { std::slice::from_raw_parts(src_ptr as *const f32, frames * src_ch) };
-                for frame in samples.chunks_exact(src_ch) {
-                    write_adapted_frame(frame, src_ch, dst_ch, out);
-                }
-            }
-            SampleFormat::Pcm16 => {
-                let samples =
-                    unsafe { std::slice::from_raw_parts(src_ptr as *const i16, frames * src_ch) };
-                const SCALE: f32 = 1.0 / 32768.0;
-                for frame in samples.chunks_exact(src_ch) {
-                    let l = frame[0] as f32 * SCALE;
-                    let r = if src_ch >= 2 {
-                        frame[1] as f32 * SCALE
-                    } else {
-                        l
-                    };
-                    for c in 0..dst_ch {
-                        let sample = match c {
-                            0 => l,
-                            1 => r,
-                            idx if idx < src_ch => frame[idx] as f32 * SCALE,
-                            _ => 0.0,
-                        };
-                        out.push(sample);
+        if frames == 0 || src_ch == 0 || dst_ch == 0 {
+            return;
+        }
+        let bps = encoding.bytes_per_sample();
+        let frame_bytes = src_ch.saturating_mul(bps);
+        let avail_frames = (src_bytes.len() / frame_bytes).min(frames);
+        let mut scratch = [0.0f32; 8];
+        let capped_src = src_ch.min(8);
+
+        for f in 0..avail_frames {
+            let frame_off = f * frame_bytes;
+            for c in 0..capped_src {
+                let off = frame_off + c * bps;
+                scratch[c] = match encoding {
+                    SampleFormat::Float32 => {
+                        let v = f32::from_le_bytes([
+                            src_bytes[off],
+                            src_bytes[off + 1],
+                            src_bytes[off + 2],
+                            src_bytes[off + 3],
+                        ]);
+                        sanitize(v)
                     }
-                }
+                    SampleFormat::Pcm16 => {
+                        let v = i16::from_le_bytes([src_bytes[off], src_bytes[off + 1]]);
+                        v as f32 * (1.0 / 32768.0)
+                    }
+                    SampleFormat::Pcm24 => {
+                        // Sign-extend 24-bit signed little-endian integer into i32
+                        let b0 = src_bytes[off] as i32;
+                        let b1 = (src_bytes[off + 1] as i32) << 8;
+                        let b2 = ((src_bytes[off + 2] as i8) as i32) << 16;
+                        (b0 | b1 | b2) as f32 * (1.0 / 8_388_608.0)
+                    }
+                    SampleFormat::Pcm32 => {
+                        let v = i32::from_le_bytes([
+                            src_bytes[off],
+                            src_bytes[off + 1],
+                            src_bytes[off + 2],
+                            src_bytes[off + 3],
+                        ]);
+                        (v as f64 / 2_147_483_648.0) as f32
+                    }
+                };
             }
+            write_adapted_frame(&scratch[..capped_src], capped_src, dst_ch, out);
         }
     }
 
@@ -1410,52 +1495,108 @@ mod win_passthrough {
         }
     }
 
-    fn encode_f32_to_render(src: &[f32], dst_ptr: *mut u8, encoding: SampleFormat) {
+    pub(super) fn encode_f32_to_render_bytes(
+        src: &[f32],
+        dst_bytes: &mut [u8],
+        encoding: SampleFormat,
+    ) {
+        let bps = encoding.bytes_per_sample();
+        let count = src.len().min(dst_bytes.len() / bps);
         match encoding {
             SampleFormat::Float32 => {
-                let dst = unsafe { std::slice::from_raw_parts_mut(dst_ptr as *mut f32, src.len()) };
-                dst.copy_from_slice(src);
+                for (idx, &sample) in src[..count].iter().enumerate() {
+                    let bytes = sanitize(sample).to_le_bytes();
+                    dst_bytes[idx * 4..idx * 4 + 4].copy_from_slice(&bytes);
+                }
             }
             SampleFormat::Pcm16 => {
-                let dst = unsafe { std::slice::from_raw_parts_mut(dst_ptr as *mut i16, src.len()) };
-                for (slot, &sample) in dst.iter_mut().zip(src.iter()) {
+                for (idx, &sample) in src[..count].iter().enumerate() {
                     let clamped = sanitize(sample).clamp(-1.0, 1.0);
-                    *slot = (clamped * 32767.0).round() as i16;
+                    let q = (clamped * 32767.0).round() as i16;
+                    dst_bytes[idx * 2..idx * 2 + 2].copy_from_slice(&q.to_le_bytes());
+                }
+            }
+            SampleFormat::Pcm24 => {
+                for (idx, &sample) in src[..count].iter().enumerate() {
+                    let clamped = sanitize(sample).clamp(-1.0, 1.0);
+                    let q = (clamped as f64 * 8_388_607.0).round() as i32;
+                    let bytes = q.to_le_bytes();
+                    dst_bytes[idx * 3] = bytes[0];
+                    dst_bytes[idx * 3 + 1] = bytes[1];
+                    dst_bytes[idx * 3 + 2] = bytes[2];
+                }
+            }
+            SampleFormat::Pcm32 => {
+                for (idx, &sample) in src[..count].iter().enumerate() {
+                    let clamped = sanitize(sample).clamp(-1.0, 1.0);
+                    let q = (clamped as f64 * 2_147_483_647.0).round() as i32;
+                    dst_bytes[idx * 4..idx * 4 + 4].copy_from_slice(&q.to_le_bytes());
                 }
             }
         }
     }
 
-    fn parse_stream_format(format_ptr: *const WAVEFORMATEX) -> StreamFormat {
+    fn parse_stream_format(format_ptr: *const WAVEFORMATEX) -> EqWinResult<StreamFormat> {
+        if format_ptr.is_null() {
+            return Err(EqWinError::AudioBackend(
+                "WASAPI returned null WAVEFORMATEX pointer".to_string(),
+            ));
+        }
         unsafe {
             let sample_rate = std::ptr::read_unaligned(addr_of!((*format_ptr).nSamplesPerSec));
             let channels = std::ptr::read_unaligned(addr_of!((*format_ptr).nChannels)) as usize;
             let tag = std::ptr::read_unaligned(addr_of!((*format_ptr).wFormatTag));
             let bits = std::ptr::read_unaligned(addr_of!((*format_ptr).wBitsPerSample));
 
-            let encoding = if tag == WAVE_FORMAT_IEEE_FLOAT as u16 {
+            let encoding = if tag == WAVE_FORMAT_IEEE_FLOAT as u16 && bits == 32 {
                 SampleFormat::Float32
-            } else if tag == WAVE_FORMAT_PCM as u16 && bits == 16 {
-                SampleFormat::Pcm16
+            } else if tag == WAVE_FORMAT_PCM as u16 {
+                match bits {
+                    16 => SampleFormat::Pcm16,
+                    24 => SampleFormat::Pcm24,
+                    32 => SampleFormat::Pcm32,
+                    _ => {
+                        return Err(EqWinError::AudioBackend(format!(
+                            "Unsupported WASAPI PCM bit depth: {bits}-bit"
+                        )));
+                    }
+                }
             } else if tag == WAVE_FORMAT_EXTENSIBLE as u16 {
                 let ext = format_ptr as *const WAVEFORMATEXTENSIBLE;
                 let sub = std::ptr::read_unaligned(addr_of!((*ext).SubFormat));
-                if sub == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT {
+                if sub == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT && bits == 32 {
                     SampleFormat::Float32
-                } else if sub == KSDATAFORMAT_SUBTYPE_PCM && bits == 16 {
-                    SampleFormat::Pcm16
+                } else if sub == KSDATAFORMAT_SUBTYPE_PCM {
+                    match bits {
+                        16 => SampleFormat::Pcm16,
+                        24 => SampleFormat::Pcm24,
+                        32 => SampleFormat::Pcm32,
+                        _ => {
+                            return Err(EqWinError::AudioBackend(format!(
+                                "Unsupported WASAPI extensible PCM bit depth: {bits}-bit"
+                            )));
+                        }
+                    }
                 } else {
-                    SampleFormat::Float32
+                    return Err(EqWinError::AudioBackend(format!(
+                        "Unsupported WASAPI extensible stream subtype ({bits}-bit)"
+                    )));
                 }
             } else {
-                SampleFormat::Float32
+                return Err(EqWinError::AudioBackend(format!(
+                    "Unsupported WASAPI format tag 0x{tag:04x} ({bits}-bit)"
+                )));
             };
 
-            StreamFormat {
-                sample_rate: if sample_rate == 0 { 48_000 } else { sample_rate },
+            Ok(StreamFormat {
+                sample_rate: if sample_rate == 0 {
+                    48_000
+                } else {
+                    sample_rate.clamp(8_000, 384_000)
+                },
                 channels: channels.clamp(1, 8),
                 encoding,
-            }
+            })
         }
     }
 
@@ -1648,5 +1789,96 @@ mod tests {
             ren_ll >= 120_000 && cap_ll >= 100_000 && prefill_ll >= 5,
             "Low-latency WASAPI shared buffer must stay above Windows 10 ms period to prevent crackling"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pcm16_pcm24_pcm32_and_float32_dac_codecs_roundtrip_safely_without_overflow() {
+        use win_passthrough::{
+            decode_capture_bytes_to_f32, encode_f32_to_render_bytes, SampleFormat,
+        };
+
+        let formats = [
+            SampleFormat::Float32,
+            SampleFormat::Pcm16,
+            SampleFormat::Pcm24,
+            SampleFormat::Pcm32,
+        ];
+        let src_samples = vec![
+            0.0f32, 0.5, -0.5, 0.999, -0.999, f32::NAN, f32::INFINITY, -2.5,
+        ];
+
+        for fmt in formats {
+            let mut encoded = vec![0u8; src_samples.len() * fmt.bytes_per_sample()];
+            encode_f32_to_render_bytes(&src_samples, &mut encoded, fmt);
+
+            // Decode across mono, stereo, 5.1 (6ch), and 7.1 (8ch) targets
+            for dst_ch in [1usize, 2, 6, 8] {
+                let mut decoded = Vec::new();
+                decode_capture_bytes_to_f32(&encoded, 4, 2, fmt, dst_ch, &mut decoded);
+                assert_eq!(decoded.len(), 4 * dst_ch);
+                assert!(
+                    decoded.iter().all(|s| s.is_finite()),
+                    "Codec {fmt:?} emitted non-finite sample on dst_ch={dst_ch}"
+                );
+            }
+
+            // Accuracy check on clean sample 0.5 and -0.5
+            let mut clean_out = Vec::new();
+            decode_capture_bytes_to_f32(&encoded, 4, 2, fmt, 2, &mut clean_out);
+            assert!((clean_out[1] - 0.5).abs() < 1e-3, "Codec {fmt:?} inaccurate on +0.5");
+            assert!((clean_out[2] + 0.5).abs() < 1e-3, "Codec {fmt:?} inaccurate on -0.5");
+
+            // Truncated byte buffer must never panic or read out of bounds
+            let mut trunc_out = Vec::new();
+            decode_capture_bytes_to_f32(&encoded[..3], 64, 2, fmt, 2, &mut trunc_out);
+            assert!(trunc_out.iter().all(|s| s.is_finite()));
+        }
+    }
+
+    #[test]
+    fn emergency_panic_recovery_restores_physical_speakers_and_concurrent_stress_is_safe() {
+        let dev_prov = Arc::new(StubDeviceProvider(vec![AudioDeviceDto {
+            id: "ren-dac".into(),
+            name: "USB Hi-Res DAC".into(),
+            is_default: true,
+            device_type: DeviceType::Usb,
+        }]));
+        let cap_prov = Arc::new(StubCaptureProvider(vec![]));
+        let spectrum = Arc::new(LiveSpectrumService::new(Arc::new(InMemoryDspBridge::new())));
+        let policy = Arc::new(MockEndpointPolicy::new());
+        let engine = Arc::new(WasapiPassthroughEngine::new(
+            dev_prov,
+            cap_prov,
+            spectrum,
+            policy.clone(),
+        ));
+
+        *engine.last_physical_render_id.write().unwrap() = Some("ren-dac".to_string());
+
+        // 8 concurrent threads hammering DSP updates, volume sync, status reads, and mode switches
+        let mut handles = Vec::new();
+        for t in 0..8usize {
+            let eng = Arc::clone(&engine);
+            handles.push(thread::spawn(move || {
+                for i in 0..200u32 {
+                    let mut dto = DspStateDto::default();
+                    dto.preamp_db = ((i + t as u32) % 20) as f32 - 10.0;
+                    dto.bypass = (i & 1) == 0;
+                    eng.update_dsp_state(&dto);
+                    eng.update_master_volume((i % 100) as f32 / 100.0);
+                    let st = eng.status();
+                    assert!(st.latency_ms.is_finite());
+                    let _ = eng.set_low_latency_mode((i & 2) != 0);
+                }
+            }));
+        }
+        for h in handles {
+            h.join().expect("Concurrent stress worker panicked");
+        }
+
+        // Simulate global panic hook restoring physical speakers without deadlocking
+        engine.restore_physical_speakers_emergency();
+        assert_eq!(policy.last_switched().as_deref(), Some("ren-dac"));
     }
 }
