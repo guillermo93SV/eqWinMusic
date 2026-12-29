@@ -1,0 +1,62 @@
+{
+  "repo": "guillermo93SV/eqWinMusic",
+  "updatedAt": "2026-12-29T03:57:45Z",
+  "days": [
+    {
+      "date": "2026-12-25",
+      "totalInstallers": 2,
+      "updaterChecks": 0,
+      "stars": 0,
+      "forks": 0,
+      "perVersion": {
+        "v0.1.0": 2
+      },
+      "views14d": 8,
+      "uniqueVisitors14d": 1,
+      "referrers": []
+    },
+    {
+      "date": "2026-12-27",
+      "totalInstallers": 29,
+      "updaterChecks": 31,
+      "stars": 0,
+      "forks": 0,
+      "perVersion": {
+        "v0.2.0": 27,
+        "v0.1.0": 2
+      },
+      "views14d": 135,
+      "uniqueVisitors14d": 6,
+      "referrers": []
+    },
+    {
+      "date": "2026-12-28",
+      "totalInstallers": 42,
+      "updaterChecks": 45,
+      "stars": 0,
+      "forks": 0,
+      "perVersion": {
+        "v0.2.0": 40,
+        "v0.1.0": 2
+      },
+      "views14d": 135,
+      "uniqueVisitors14d": 6,
+      "referrers": []
+    },
+    {
+      "date": "2026-12-29",
+      "totalInstallers": 45,
+      "updaterChecks": 49,
+      "stars": 0,
+      "forks": 0,
+      "perVersion": {
+        "v0.2.1": 2,
+        "v0.2.0": 41,
+        "v0.1.0": 2
+      },
+      "views14d": null,
+      "uniqueVisitors14d": null,
+      "referrers": []
+    }
+  ]
+}
