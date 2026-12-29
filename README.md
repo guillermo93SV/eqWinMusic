@@ -79,6 +79,7 @@ Al abrir la app, el ruteo `CABLE Output → Tus Bocinas/Audífonos` y la sincron
 - **Barra de ruteo `IN ──▶ DSP LIVE ──▶ OUT`:** cambia en caliente entre `★ CABLE Output` (audio global) o interfaces USB / mixers externos hacia tus bocinas, DAC o soundbar Bluetooth.
 - **Master Output unificado (60 fps):** analizador **FFT de 4096 puntos** (`11.7 Hz/bin`) con capas por etapa, **Auto-Loudness (Fletcher-Munson)** ligado al volumen real de Windows, **Master Limiter** regulable (`-12.0..-0.2 dBFS`), `Auto-Headroom`, `Balance` y medidores `L/R` con `CLIP`.
 - **Presets completos + `A | B` + EqualizerAPO:** guarda todo el rack en 1 clic, vincula (`★`) un **Super Preset** automático por dispositivo e importa/exporta `.json` o archivos `.txt` de **EqualizerAPO / AutoEq / Oratory1990**.
+- **Audio Hi-Res y motor a prueba de fallos:** soporte nativo para DACs **Float32, PCM 16-bit, 24-bit y 32-bit hasta 384 kHz**, Master Limiter C¹ libre de clicks/pops, supervisor `catch_unwind` + *panic hook* que siempre restaura tus bocinas físicas, y actualizaciones automáticas firmadas con ventana pop-up de novedades.
 - **Mezclador por aplicación + productividad:** volumen/silencio por app (`IAudioSessionManager2`), modo **Baja Latencia**, **Bluetooth Battery Sleep**, ventana nativa Windows 11 con modo **Rack Vertical compacto** y atajos globales (`Ctrl+Alt+E` Bypass · `Ctrl+Alt+B` Epicenter · `Ctrl+Alt+W` Mostrar/Ocultar).
 
 ---

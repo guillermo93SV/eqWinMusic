@@ -2,7 +2,7 @@ name: Release Metrics & Exact MSI Downloads Badge
 
 on:
   schedule:
-    # Refresh exact MSI-only Downloads badge every 6 hours; archive weekly Issue table on Sundays
+    # Refresh exact accumulated installer Downloads badge every 6 hours; archive weekly Issue table on Sundays
     - cron: "0 */6 * * *"
   workflow_dispatch:
 
@@ -12,10 +12,10 @@ permissions:
 
 jobs:
   record-metrics:
-    name: Update Exact MSI Downloads Badge & Metrics
+    name: Update Exact Installer Downloads Badge & Metrics
     runs-on: ubuntu-latest
     steps:
-      - name: Collect Exact MSI Downloads & Update Badges Branch
+      - name: Collect Exact Installer Downloads & Update Badges Branch
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -31,7 +31,7 @@ jobs:
           $stars = [int]$repoInfo.stargazers_count
           $forks = [int]$repoInfo.forks_count
 
-          # 2. Exact installer downloads across all releases (excludes latest.json, .sig, SHA256SUMS.txt)
+          # 2. Exact installer downloads across all releases (strictly excludes latest.json, .sig, SHA256SUMS.txt)
           $releases = gh api "repos/$env:REPO/releases" | ConvertFrom-Json
           $totalInstallerDownloads = 0
           $latestMsiDownloads = 0
@@ -53,8 +53,8 @@ jobs:
             $breakdownLines += "- ``$($rel.tag_name)``: **$relInst** installer downloads"
           }
 
-          # 3. Generate crisp studio-matched SVG badge showing ONLY real MSI installer downloads
-          $countStr = "$latestMsiDownloads"
+          # 3. Generate studio-matched SVG badge showing accumulated real installer downloads across releases
+          $countStr = "$totalInstallerDownloads"
           $leftW = 68
           $rightW = [Math]::Max(34, ($countStr.Length * 9) + 16)
           $totalW = $leftW + $rightW
@@ -105,7 +105,7 @@ jobs:
           $changed = (git status --porcelain)
           if (-not $hasBadges -or -not [string]::IsNullOrWhiteSpace($changed)) {
             git add downloads.svg
-            git commit -q -m "chore(badge): update exact MSI downloads ($countStr)"
+            git commit -q -m "chore(badge): update exact installer downloads ($countStr)"
             git push -q origin badges
             Write-Host "Updated badges/downloads.svg -> Downloads: $countStr"
           } else {
