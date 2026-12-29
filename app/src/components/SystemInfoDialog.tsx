@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
-import { AudioWaveform, Cpu, DownloadCloud, Keyboard, Radio, RefreshCw, X } from 'lucide-react';
+import { AudioWaveform, Cpu, DownloadCloud, Keyboard, Radio, RefreshCw, Sparkles, X } from 'lucide-react';
 import type { ApoStatusDto, EngineStatusDto } from '../core/models/AudioTypes';
 import { EngineRoutingHelper } from '../core/services/EngineRoutingHelper';
 import { APP_VERSION, type UpdateCheckResult } from '../core/services/UpdateService';
@@ -18,6 +18,7 @@ export interface SystemInfoDialogProps {
   };
   readonly onCheckForUpdates: () => void;
   readonly onInstallUpdate: () => void;
+  readonly onOpenWhatsNew: () => void;
   readonly onClose: () => void;
 }
 
@@ -50,6 +51,7 @@ export function SystemInfoDialog({
   updateState,
   onCheckForUpdates,
   onInstallUpdate,
+  onOpenWhatsNew,
   onClose,
 }: SystemInfoDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -228,27 +230,38 @@ export function SystemInfoDialog({
             <span className="info-update-status mono">{updateStatusLabel}</span>
           </div>
 
-          {result?.available && result.install ? (
-            <button
-              type="button"
-              className="mini-badge-btn mini-badge-btn--active"
-              disabled={installing}
-              onClick={onInstallUpdate}
-            >
-              <DownloadCloud size={11} aria-hidden="true" />
-              <span>{installing ? 'Installing…' : 'Update & Restart'}</span>
-            </button>
-          ) : (
+          <div className="info-update-actions">
             <button
               type="button"
               className="mini-badge-btn"
-              disabled={checking || installing}
-              onClick={onCheckForUpdates}
+              onClick={onOpenWhatsNew}
             >
-              <RefreshCw size={11} aria-hidden="true" />
-              <span>Check for Updates</span>
+              <Sparkles size={11} aria-hidden="true" />
+              <span>Novedades</span>
             </button>
-          )}
+
+            {result?.available && result.install ? (
+              <button
+                type="button"
+                className="mini-badge-btn mini-badge-btn--active"
+                disabled={installing}
+                onClick={onInstallUpdate}
+              >
+                <DownloadCloud size={11} aria-hidden="true" />
+                <span>{installing ? 'Installing…' : 'Update & Restart'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="mini-badge-btn"
+                disabled={checking || installing}
+                onClick={onCheckForUpdates}
+              >
+                <RefreshCw size={11} aria-hidden="true" />
+                <span>Check for Updates</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Section 4: Quiet Secondary Legacy APO / IPC Technical Details */}

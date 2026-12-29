@@ -78,10 +78,15 @@ jobs:
           $signature = (Get-Content -Path $sigFile.FullName -Raw).Trim()
           $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
           $downloadUrl = "https://github.com/guillermo93SV/eqWinMusic/releases/download/$tag/$($msiFile.Name)"
+          $notesText = if (Test-Path "docs/RELEASE_NOTES.md") {
+            (Get-Content -Path "docs/RELEASE_NOTES.md" -Raw).Trim()
+          } else {
+            "eqWinMusic $tag release"
+          }
 
           $manifest = [ordered]@{
             version   = $ver
-            notes     = "eqWinMusic $tag release"
+            notes     = $notesText
             pub_date  = $pubDate
             platforms = [ordered]@{
               "windows-x86_64" = [ordered]@{
@@ -154,8 +159,13 @@ jobs:
           $shaPath = Join-Path $bundleRoot "SHA256SUMS.txt"
           [System.IO.File]::WriteAllText($shaPath, ($shaLines -join "`n") + "`n", $utf8NoBom)
 
+          $releaseHighlights = if (Test-Path "docs/RELEASE_NOTES.md") {
+            (Get-Content -Path "docs/RELEASE_NOTES.md" -Raw).Trim() + "`n`n---`n`n"
+          } else {
+            ""
+          }
           $secDoc = @"
-          ### Security & Integrity Verification
+          $releaseHighlights### Security & Integrity Verification
 
           Every official installer is built directly on GitHub Actions with **GitHub Build Provenance Attestation (Sigstore)** and verifiable **SHA-256** checksums:
 

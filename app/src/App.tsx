@@ -7,6 +7,7 @@ import { PresetBar } from './components/PresetBar';
 import { RackModuleEditor } from './components/RackModuleEditor';
 import { SystemInfoDialog } from './components/SystemInfoDialog';
 import { VerticalSignalRack } from './components/VerticalSignalRack';
+import { WhatsNewDialog, type WhatsNewModalMode } from './components/WhatsNewDialog';
 import { FrequencyResponseCalculator } from './core/dsp/FrequencyResponseCalculator';
 import { OutputMeterMath } from './core/dsp/OutputMeterMath';
 import { AudioGatewayFactory } from './core/gateways/AudioGatewayFactory';
@@ -33,7 +34,12 @@ import { EngineRoutingHelper } from './core/services/EngineRoutingHelper';
 import { LiveSpectrumController } from './core/services/LiveSpectrumController';
 import { PresetImportExportService } from './core/services/PresetImportExportService';
 import { PresetService } from './core/services/PresetService';
-import { UpdateService, type UpdateCheckResult } from './core/services/UpdateService';
+import { ReleaseNotesService } from './core/services/ReleaseNotesService';
+import {
+  APP_VERSION,
+  UpdateService,
+  type UpdateCheckResult,
+} from './core/services/UpdateService';
 
 const NARROW_MEDIA_QUERY = '(max-width: 839px)';
 
@@ -42,6 +48,11 @@ export function App() {
   const gateway = useMemo(() => AudioGatewayFactory.create(), []);
   const presetService = useMemo(() => new PresetService(gateway), [gateway]);
   const updateService = useMemo(() => new UpdateService(), []);
+  const releaseNotesService = useMemo(() => new ReleaseNotesService(), []);
+  const currentReleaseEntry = useMemo(
+    () => releaseNotesService.getEntryForVersion(APP_VERSION),
+    [releaseNotesService],
+  );
   const calculator = useMemo(() => new FrequencyResponseCalculator(), []);
   const spectrumController = useMemo(
     () =>
@@ -81,6 +92,8 @@ export function App() {
   const [updateProgressPct, setUpdateProgressPct] = useState<number | null>(null);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [whatsNewMode, setWhatsNewMode] = useState<WhatsNewModalMode>('whats-new');
   const [isNarrowLayout, setIsNarrowLayout] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia(NARROW_MEDIA_QUERY).matches : false,
   );
@@ -264,28 +277,59 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [spectrumController]);
 
+  // Automatically greet user once with "What's New" pop-up right after installing a new version
+  useEffect(() => {
+    if (!isTauri) return;
+    if (!releaseNotesService.shouldShowWhatsNew(APP_VERSION)) return;
+    const timer = window.setTimeout(() => {
+      setWhatsNewMode('whats-new');
+      setWhatsNewOpen(true);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [isTauri, releaseNotesService]);
+
   // Quiet background update check (3s after launch so startup remains instant)
   useEffect(() => {
     if (!isTauri) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void updateService.checkForUpdate().then((res) => {
-        if (!cancelled) setUpdateResult(res);
+        if (cancelled) return;
+        setUpdateResult(res);
+        if (
+          res.available &&
+          res.version &&
+          releaseNotesService.shouldPromptRemoteUpdate(res.version)
+        ) {
+          releaseNotesService.markRemoteUpdatePrompted(res.version);
+          setWhatsNewMode('update-available');
+          setWhatsNewOpen(true);
+        }
       });
     }, 3000);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isTauri, updateService]);
+  }, [isTauri, updateService, releaseNotesService]);
+
+  const handleCloseWhatsNew = useCallback(() => {
+    setWhatsNewOpen(false);
+    if (whatsNewMode === 'whats-new') {
+      releaseNotesService.markVersionSeen(APP_VERSION);
+    }
+  }, [whatsNewMode, releaseNotesService]);
 
   const handleCheckForUpdates = useCallback(async () => {
     setUpdateChecking(true);
     try {
       const res = await updateService.checkForUpdate();
       setUpdateResult(res);
-      if (res.available) {
+      if (res.available && res.version) {
         setUpdateBannerDismissed(false);
+        setInfoDialogOpen(false);
+        setWhatsNewMode('update-available');
+        setWhatsNewOpen(true);
       }
     } finally {
       setUpdateChecking(false);
@@ -775,6 +819,16 @@ export function App() {
           <div className="update-banner-actions">
             <button
               type="button"
+              className="mini-badge-btn"
+              onClick={() => {
+                setWhatsNewMode('update-available');
+                setWhatsNewOpen(true);
+              }}
+            >
+              <span>Novedades</span>
+            </button>
+            <button
+              type="button"
               className="mini-badge-btn mini-badge-btn--active"
               disabled={updateInstalling}
               onClick={() => void handleInstallUpdate()}
@@ -885,7 +939,24 @@ export function App() {
         }}
         onCheckForUpdates={() => void handleCheckForUpdates()}
         onInstallUpdate={() => void handleInstallUpdate()}
+        onOpenWhatsNew={() => {
+          setInfoDialogOpen(false);
+          setWhatsNewMode('whats-new');
+          setWhatsNewOpen(true);
+        }}
         onClose={() => setInfoDialogOpen(false)}
+      />
+
+      <WhatsNewDialog
+        open={whatsNewOpen}
+        mode={whatsNewMode}
+        entry={currentReleaseEntry}
+        remoteVersion={updateResult?.version}
+        remoteBullets={releaseNotesService.parseRemoteNotes(updateResult?.notes)}
+        installing={updateInstalling}
+        progressPct={updateProgressPct}
+        onInstallUpdate={updateResult?.install ? () => void handleInstallUpdate() : undefined}
+        onClose={handleCloseWhatsNew}
       />
     </main>
   );

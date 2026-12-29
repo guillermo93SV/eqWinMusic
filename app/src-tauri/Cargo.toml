@@ -1,6 +1,6 @@
 [package]
 name = "eqwinmusic"
-version = "0.2.0"
+version = "0.2.1"
 description = "Native system-wide parametric equalizer & per-app audio mixer for Windows"
 authors = ["Guillermo Melendez"]
 edition = "2021"
