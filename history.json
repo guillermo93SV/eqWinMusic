@@ -1,6 +1,6 @@
 {
   "repo": "guillermo93SV/eqWinMusic",
-  "updatedAt": "2026-12-31T23:16:22Z",
+  "updatedAt": "2027-01-01T05:53:17Z",
   "days": [
     {
       "date": "2026-12-25",
@@ -77,6 +77,21 @@
       "date": "2026-12-31",
       "totalInstallers": 47,
       "updaterChecks": 58,
+      "stars": 0,
+      "forks": 0,
+      "perVersion": {
+        "v0.2.1": 4,
+        "v0.2.0": 41,
+        "v0.1.0": 2
+      },
+      "views14d": null,
+      "uniqueVisitors14d": null,
+      "referrers": []
+    },
+    {
+      "date": "2027-01-01",
+      "totalInstallers": 47,
+      "updaterChecks": 59,
       "stars": 0,
       "forks": 0,
       "perVersion": {
